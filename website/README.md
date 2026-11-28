@@ -8,7 +8,7 @@ analytics, no cookies, and no third-party scripts or fonts.
 | --- | --- | --- |
 | `/` | Home | `pages/index.html` |
 | `/demo/` | The real app on the fictional demo ledger, no server and no sign-in | `frontend/` built with `--mode demo` |
-| `/download/` | The Mac app download, and a Docker guide for Windows and Intel Macs | `pages/download.html` |
+| `/download/` | The Mac and Windows app downloads, and a Docker guide for Intel Macs | `pages/download.html` |
 | `/how-it-thinks-about-money/` | The app's money ideas, adapted from its Learn screen | `pages/how-it-thinks-about-money.html` |
 | `/privacy/` | What the app and this site do and do not send | `pages/privacy.html` |
 
@@ -49,9 +49,10 @@ installation; retake them by hand when those screens change.
   the footer. If it is ever emptied, the help sections point to GitHub issues instead.
 - **Email.** `contact_email` in `site.json` is empty, so no address appears anywhere. If one is
   added it shows only as a small link in the footer.
-- **The Mac download** links to the release named in `site.json` (`mac_url`). Publish that
-  release first: pushing a version tag runs the Mac app workflow, which attaches the `.dmg`.
-- **The Docker guide** for Windows links to GitHub's ZIP of the `main` branch. Whatever is on
+- **The downloads** link to the release named in `site.json` (`mac_url`, `windows_url`). Publish
+  that release first: pushing a version tag runs the desktop app workflow, which attaches the
+  `.dmg` and the Windows installer.
+- **The Docker guide** for Intel Macs links to GitHub's ZIP of the `main` branch. Whatever is on
   `main` is what those visitors get, so merge the release there first.
 
 ## Publishing
