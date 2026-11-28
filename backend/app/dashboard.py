@@ -255,15 +255,51 @@ def card_due_dates(due_day, today, end):
     return days
 
 
-def card_payments(owed, charges, due_dates):
-    """Each payment clears the card: what is owed today, then every bill charged before that due date.
+def card_due_now(db, card_id, owed, today, due_day):
+    """What the card's next due date asks for.
+
+    A payment made since the last due date settles that bill. Whatever was bought after
+    the payment waits for the due date after, as it does on a real statement. With no
+    payment yet, the whole balance is due.
+    """
+    if not due_day or owed <= 0:
+        return max(owed, 0)
+    upcoming = next_day_of_month(today, due_day)
+    year, month = divmod(upcoming.year * 12 + upcoming.month - 2, 12)
+    previous = day_in_month(year, month + 1, due_day)
+    reversed_ids = select(JournalEntry.reverses_id).where(JournalEntry.reverses_id.is_not(None))
+    paid_on = db.scalar(
+        select(func.max(JournalEntry.date))
+        .join(Posting, Posting.entry_id == JournalEntry.id)
+        .where(
+            Posting.account_id == card_id,
+            Posting.amount_minor > 0,
+            JournalEntry.kind == "transfer",
+            JournalEntry.status == "posted",
+            JournalEntry.reverses_id.is_(None),
+            JournalEntry.id.not_in(reversed_ids),
+            JournalEntry.date > str(previous),
+            JournalEntry.date <= str(today),
+        )
+    )
+    if paid_on is None:
+        return owed
+    # Anything bought later the same day is counted as due: the safer reading.
+    return min(owed, max(-ledger.balance(db, card_id, paid_on), 0))
+
+
+def card_payments(owed, charges, due_dates, later=0):
+    """Each payment clears the card: what is due now, then every bill charged before that due date.
 
     ``charges`` is (day, amount) for each bill charged to the card. A charge on a due
-    date itself waits for the next payment. Returns (day, amount, charged, count).
+    date itself waits for the next payment, and so does ``later``: what was bought
+    after this cycle's payment. Returns (day, amount, charged, count).
     """
     charges = sorted(charges)
     payments, carried, index = [], owed, 0
-    for due in due_dates:
+    for number, due in enumerate(due_dates):
+        if number == 1:
+            carried += later
         charged, count = 0, 0
         while index < len(charges) and charges[index][0] < due:
             charged += charges[index][1]
@@ -357,7 +393,10 @@ def cash_ahead(db, today):
             for due in bill_dates(bill, today, reach)
         ]
         in_view = [amount for day, amount in charges if day <= end]
-        payments = card_payments(owed, charges, card_due_dates(due_day, today, reach)) if plan == "full" else []
+        due_now = card_due_now(db, card.id, owed, today, due_day)
+        later = max(owed, 0) - due_now
+        dates = card_due_dates(due_day, today, reach) if plan == "full" else []
+        payments = card_payments(due_now if owed > 0 else owed, charges, dates, later)
         if plan == "bill":
             first = min(
                 ((max(due, today), bill.id, bill) for bill in payers for due in bill_dates(bill, today, end)),
@@ -401,8 +440,8 @@ def cash_ahead(db, today):
                         "amount": original(amount, "USD"),
                         "balance_after": None,
                         "account_id": card.id,
-                        # What the payment is made of: the balance today (first payment only) and bills charged since.
-                        "owed_now": original(max(owed, 0) if number == 0 else 0, "USD"),
+                        # What the payment is made of: the part of today's balance it settles and bills charged since.
+                        "owed_now": original(due_now if number == 0 else later if number == 1 else 0, "USD"),
                         "charged": original(charged, "USD"),
                         "charged_count": count,
                     },
@@ -788,6 +827,8 @@ def debt(db, today):
                     "utilization": percent(max(owed, 0), limit) if limit else None,
                     "due_day": due_day,
                     "next_due": str(next_day_of_month(today, due_day)) if due_day else None,
+                    # The part of the balance the next due date asks for; 0 once this cycle is paid.
+                    "due_now": original(card_due_now(db, acc.id, owed, today, due_day), acc.currency),
                 }
             )
             continue

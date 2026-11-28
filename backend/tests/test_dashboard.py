@@ -275,6 +275,42 @@ def test_a_card_due_twice_in_the_window_is_cleared_each_time(owner):
     assert ahead["cards"][0]["next_payment"] == {"date": "2026-04-10", "amount": "200.00"}
 
 
+def test_a_card_paid_this_cycle_is_not_due_again_for_what_was_bought_after(owner):
+    checking = new_account(owner, amount="2000")
+    card = new_account(owner, "Visa", amount="300", kind="credit_card")
+    card_terms(owner, card, 14)
+
+    def due():
+        data = reading()
+        return data["debt"]["cards"][0]["due_now"], [
+            (e["date"], e["amount"], e["owed_now"]) for e in data["cash_ahead"]["events"]
+        ]
+
+    assert due() == ("300.00", [("2026-03-14", "300.00", "300.00")])
+    # Paid in full on the 3rd, then bought something on the 6th: that waits for April's due date.
+    paid = transaction(owner, checking, "transfer", "300", destination_id=card, date="2026-03-03")
+    transaction(owner, card, amount="80.00", date="2026-03-06")
+    data = reading()
+    assert data["debt"]["cards"][0]["balance"] == "80.00"
+    # April 14 is past the 30 days shown, so checking has no card payment ahead.
+    assert due() == ("0.00", [])
+    # A payment that only covers part still leaves the rest due.
+    owner.delete(f"/api/transactions/{paid['id']}")
+    transaction(owner, checking, "transfer", "200", destination_id=card, date="2026-03-04")
+    assert due() == ("100.00", [("2026-03-14", "100.00", "100.00")])
+
+
+def test_a_payment_before_the_last_due_date_does_not_settle_this_one(owner):
+    checking = new_account(owner, amount="2000")
+    card = new_account(owner, "Visa", amount="0", kind="credit_card")
+    card_terms(owner, card, 5)
+    transaction(owner, card, amount="50.00", date="2026-02-01")
+    transaction(owner, checking, "transfer", "50", destination_id=card, date="2026-02-03")
+    transaction(owner, card, amount="70.00", date="2026-02-20")
+    # February's payment was for February; the March 10 reading owes the $70 on April 5.
+    assert reading()["debt"]["cards"][0]["due_now"] == "70.00"
+
+
 def test_a_bill_that_pays_a_card_is_the_plan_for_that_card(owner):
     checking = new_account(owner, amount="1000")
     card = new_account(owner, "Visa", amount="8000", kind="credit_card")
@@ -804,6 +840,7 @@ def test_card_terms_validation_and_utilisation(owner):
         "utilization": None,
         "due_day": None,
         "next_due": None,
+        "due_now": "1284.36",
     }
     assert save(checking, credit_limit="500", due_day=5).status_code == 422
     assert save(9999, credit_limit="500", due_day=5).status_code == 404

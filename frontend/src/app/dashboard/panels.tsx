@@ -653,7 +653,7 @@ export function DebtPanel({ className, data, flag, go }: { className?: string; f
                 <span>
                   {Number(card.utilization).toFixed(0)}% of {usdWhole(card.limit)} limit
                 </span>
-                {card.next_due && cents(card.balance) > 0n && <span>Payment due {shortDate(card.next_due)}</span>}
+                {card.next_due && cents(card.due_now) > 0n && <span>Payment due {shortDate(card.next_due)}</span>}
               </div>
             </>
           ) : (

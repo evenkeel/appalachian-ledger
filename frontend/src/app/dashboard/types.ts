@@ -118,6 +118,7 @@ export interface DashboardData {
       utilization: string | null;
       due_day: number | null;
       next_due: string | null;
+      due_now: string;
     }[];
     loans: {
       account_id: number;
