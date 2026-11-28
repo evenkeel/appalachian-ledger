@@ -1,14 +1,15 @@
 <!-- title: Download · Appalachian Bitcoin -->
-<!-- description: Download Appalachian Bitcoin for your Mac, what to expect the first time you open it, how backups work, and how to run it on Windows for now. -->
+<!-- description: Download Appalachian Bitcoin for your Mac or Windows PC, what to expect the first time you open it, and how backups work. -->
 <!-- path: download -->
 <h1>Download</h1>
 <p class="lede">Appalachian Bitcoin is a program for your own computer. Your records stay on that computer. It is free, and the source code is open for anyone to read.</p>
 <p>This is beta software. Each release is tested, but it has not had an independent security or accounting review. Keep backups, and <a href="#help">tell us</a> if something does not go the way this page says.</p>
 <div class="actions">
   <a class="btn primary" href="{{mac_url}}">Download for Mac</a>
+  <a class="btn primary" href="{{windows_url}}">Download for Windows</a>
   <a class="btn" href="../demo/">Try the demo first</a>
 </div>
-<p class="notes">For Macs with Apple silicon (M1 or newer) running macOS 11 (Big Sur) or newer. About 30&nbsp;MB. Nothing to sign up for. On Windows or an older Intel Mac? See <a href="#windows">Windows and Intel Macs</a>.</p>
+<p class="notes">Mac: Apple silicon (M1 or newer) running macOS 11 (Big Sur) or newer. Windows: Windows 10 or 11. About 30&nbsp;MB. Nothing to sign up for. On an older Intel Mac? See <a href="#intel-mac">Intel Macs</a>.</p>
 
 <h2 id="mac">Install it on a Mac</h2>
 <ol class="steps">
@@ -45,11 +46,24 @@
   </li>
 </ol>
 
+<h2 id="windows">Install it on Windows</h2>
+<ol class="steps">
+  <li>
+    <h3>Run the installer</h3>
+    <p>Open the file you downloaded (<code>Appalachian-Bitcoin-windows-setup.exe</code>). <b>Windows may say it protected your PC.</b> That is expected: the app is not yet registered with Microsoft, so Windows cannot check who made it. Click <b>More info</b>, then <b>Run anyway</b>.</p>
+    <p>Follow the installer&rsquo;s steps. When it finishes, open Appalachian Bitcoin from the Start menu.</p>
+  </li>
+  <li>
+    <h3>Then the same as on a Mac</h3>
+    <p>Create your account, add your first account and make your first backup, as in steps 3 to 5 above.</p>
+  </li>
+</ol>
+
 <h2 id="everyday">Using it day to day</h2>
 <ul>
-  <li><b>To open it,</b> click it in Applications or Launchpad. Keep it in the Dock if you like.</li>
-  <li><b>To close it,</b> quit it like any app (⌘Q). Your records are saved as you go.</li>
-  <li><b>To update it,</b> make a backup first. Then download the new version and drag it into Applications, replacing the old one. Your records carry over: they are kept apart from the app itself.</li>
+  <li><b>To open it,</b> click it in Applications or Launchpad on a Mac, or in the Start menu on Windows.</li>
+  <li><b>To close it,</b> quit it like any app (⌘Q on a Mac, or close the window on Windows). Your records are saved as you go.</li>
+  <li><b>To update it,</b> make a backup first. Then download the new version: on a Mac, drag it into Applications, replacing the old one; on Windows, run the new installer. Your records carry over: they are kept apart from the app itself.</li>
   <li><b>Live prices</b> need an internet connection. Everything else works offline.</li>
 </ul>
 
@@ -63,12 +77,12 @@
   <li>The app reminds you when your last backup is getting old.</li>
 </ul>
 
-<h2 id="windows">Windows and Intel Macs</h2>
-<p>A Windows app is next. Until then, Appalachian Bitcoin runs on Windows 10 or 11 and on Intel Macs with Docker Desktop, a free program that runs it in the background. You use it in your web browser. It takes about fifteen minutes, most of it waiting, and you type two commands.</p>
+<h2 id="intel-mac">Intel Macs</h2>
+<p>On an older Intel Mac, Appalachian Bitcoin runs with Docker Desktop, a free program that runs it in the background. You use it in your web browser. It takes about fifteen minutes, most of it waiting, and you type two commands.</p>
 <ol class="steps">
   <li>
     <h3>Install Docker Desktop</h3>
-    <p>Download it from <a href="https://www.docker.com/products/docker-desktop/">docker.com/products/docker-desktop</a> (free for personal use). On Windows, keep the option to use WSL 2 ticked; it may ask you to restart. Open Docker Desktop once and wait until it says it is running. You can skip its sign-in.</p>
+    <p>Download it from <a href="https://www.docker.com/products/docker-desktop/">docker.com/products/docker-desktop</a> (free for personal use). Open Docker Desktop once and wait until it says it is running. You can skip its sign-in.</p>
   </li>
   <li>
     <h3>Download Appalachian Bitcoin</h3>
@@ -76,10 +90,10 @@
   </li>
   <li>
     <h3>Start it</h3>
-    <p>Open a terminal in that folder. On Windows: right-click an empty part of the folder&rsquo;s window and choose <i>Open in Terminal</i>. On a Mac: open Terminal, type <code>cd</code> and a space, drag the folder onto the window and press Return. Then type these two lines, pressing Enter after each:</p>
-<pre><code>copy .env.example .env
+    <p>Open a terminal in that folder: open Terminal, type <code>cd</code> and a space, drag the folder onto the window and press Return. Then type these two lines, pressing Enter after each:</p>
+<pre><code>cp .env.example .env
 docker compose up --build -d</code></pre>
-    <p>On a Mac the first line is <code>cp .env.example .env</code>. The first start takes five to ten minutes. It is done when your prompt comes back and the last lines say <i>Started</i> or <i>Healthy</i>.</p>
+    <p>The first start takes five to ten minutes. It is done when your prompt comes back and the last lines say <i>Started</i> or <i>Healthy</i>.</p>
   </li>
   <li>
     <h3>Open it</h3>

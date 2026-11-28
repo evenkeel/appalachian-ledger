@@ -12,7 +12,11 @@ Website and demo: [appalachianbitcoin.com](https://appalachianbitcoin.com)
 [Releases](https://github.com/evenkeel/appalachian-ledger/releases). It isn't signed yet, so the
 first time you open it, go to System Settings → Privacy & Security and click Open Anyway.
 
-**Windows and Intel Macs:** a Windows app is coming. For now, use Docker:
+**Windows 10 and 11:** download the installer from the same
+[Releases](https://github.com/evenkeel/appalachian-ledger/releases) page. It isn't signed yet, so if
+Windows says it protected your PC, click More info, then Run anyway.
+
+**Intel Macs:** use Docker:
 
 ```sh
 cp .env.example .env
