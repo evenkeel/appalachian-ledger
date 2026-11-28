@@ -1,6 +1,6 @@
 # Desktop app
 
-A normal Mac program (Windows to follow) that people download, double-click and use.
+A normal Mac and Windows program that people download, double-click and use.
 It does not need Docker, Python or a terminal.
 
 ## How it works
@@ -13,8 +13,13 @@ It does not need Docker, Python or a terminal.
   until it answers and then opens the ledger in the app's own window. Quitting the app
   closes the engine's input, and it stops cleanly.
 - The ledger lives in the computer's app-data folder:
-  `~/Library/Application Support/com.appalachianbitcoin.desktop/` on a Mac
-  (`ledger.db`, plus `engine.log` for problems). Only one copy can run at a time.
+  `~/Library/Application Support/com.appalachianbitcoin.desktop/` on a Mac and
+  `%APPDATA%\com.appalachianbitcoin.desktop\` on Windows (`ledger.db`, plus `engine.log` for problems). Only one copy can run at a time.
+
+## Build (Windows)
+
+GitHub's Windows machines build the installer (`.github/workflows/desktop.yml`): from Git
+Bash, `sh build-engine.sh`, then `npx tauri build --bundles nsis` in `desktop/`.
 
 ## Build (Mac)
 

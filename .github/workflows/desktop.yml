@@ -51,6 +51,9 @@ jobs:
           csrf=$(curl -sf -c "$J" -H "Origin: $B" -H 'Content-Type: application/json' \
             -d '{"username":"smoke","password":"x"}' $B/api/auth/setup | python3 -c "import json,sys; print(json.load(sys.stdin)['csrf'])")
           curl -sf -b "$J" -H "Origin: $B" -H "X-CSRF-Token: $csrf" -X POST $B/api/demo
+          # The order book comes over a secure live connection of its own; a picture must arrive.
+          curl -s -m 20 -N -b "$J" $B/api/market/book | grep -m1 -q '"bid"' && echo "order book ok" \
+            || { echo "no order book"; cat "$RUNNER_TEMP/ledger/engine.log" 2>/dev/null; exit 1; }
           for i in $(seq 1 40); do
             curl -sf -b "$J" $B/api/prices/status | python3 -c "import json,sys; sys.exit(0 if json.load(sys.stdin)['quote'] else 1)" && { echo "live price ok"; exit 0; }
             sleep 2
@@ -97,6 +100,9 @@ jobs:
           csrf=$(curl -sf -c "$J" -H "Origin: $B" -H 'Content-Type: application/json' \
             -d '{"username":"smoke","password":"x"}' $B/api/auth/setup | python -c "import json,sys; print(json.load(sys.stdin)['csrf'])")
           curl -sf -b "$J" -H "Origin: $B" -H "X-CSRF-Token: $csrf" -X POST $B/api/demo
+          # The order book comes over a secure live connection of its own; a picture must arrive.
+          curl -s -m 20 -N -b "$J" $B/api/market/book | grep -m1 -q '"bid"' && echo "order book ok" \
+            || { echo "no order book"; cat "$RUNNER_TEMP/ledger/engine.log" 2>/dev/null; exit 1; }
           for i in $(seq 1 40); do
             curl -sf -b "$J" $B/api/prices/status | python -c "import json,sys; sys.exit(0 if json.load(sys.stdin)['quote'] else 1)" && { echo "live price ok"; exit 0; }
             sleep 2
