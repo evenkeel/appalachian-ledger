@@ -115,7 +115,15 @@ fn launch(app: &AppHandle) -> Result<u16, String> {
     let engine = engine_path(app)?;
     let port = pick_port();
 
-    let child = Command::new(&engine)
+    let mut command = Command::new(&engine);
+    #[cfg(windows)]
+    {
+        // The engine is a console program; without this Windows opens a black window behind the app.
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let child = command
         .arg("--port")
         .arg(port.to_string())
         .arg("--data-dir")
