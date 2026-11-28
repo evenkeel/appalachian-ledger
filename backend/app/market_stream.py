@@ -11,7 +11,11 @@ import heapq
 import json
 import math
 import signal
+import ssl
+import sys
 import time
+
+import certifi
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
@@ -33,6 +37,11 @@ HEARTBEAT = 15
 LINGER = 20
 #: Trades held for a listener that has fallen behind; older ones are dropped first.
 BACKLOG = 2000
+
+#: Coinbase's certificate is checked against the certificates shipped with the engine, as price fetches
+#: are. The packaged desktop app cannot rely on the computer's own list: its Python looks for one in a
+#: place that does not exist, and the live feeds then failed without a word.
+TRUSTED = ssl.create_default_context(cafile=certifi.where())
 
 _stopping = False
 
@@ -96,7 +105,7 @@ class Feed:
         while True:
             failed = False
             try:
-                async with connect(FEED, open_timeout=10, max_size=2**24) as feed:
+                async with connect(FEED, ssl=TRUSTED, open_timeout=10, max_size=2**24) as feed:
                     await feed.send(subscribe)
                     self.connected()
                     idle = None
@@ -113,8 +122,12 @@ class Feed:
                             continue
                         if self.handle(raw):
                             pause = 1
-            except (OSError, WebSocketException, TimeoutError, OutOfStep):
+            except (OSError, WebSocketException, TimeoutError, OutOfStep) as problem:
                 failed = True
+                # Into the engine's log, so a feed that keeps failing can be seen there.
+                print(
+                    f"Coinbase {self.channel} feed: {problem!r}; trying again in {pause}s", file=sys.stderr, flush=True
+                )
             # Nothing is awaited between this check and returning, so a listener that joins always has a feed.
             if self.closing or not self.listeners:
                 return

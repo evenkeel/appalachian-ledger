@@ -253,3 +253,26 @@ def test_the_order_book_stream_needs_a_signed_in_owner(client, owner, monkeypatc
     assert book.listeners == set()
     owner.cookies.clear()
     assert owner.get("/api/market/book").status_code == 401
+
+
+def test_feeds_trust_the_certificates_shipped_with_the_engine(monkeypatch):
+    # The packaged app's Python finds no certificate list of its own, so the feeds must not depend on one.
+    assert market_stream.TRUSTED.cert_store_stats()["x509_ca"] > 50
+    seen = {}
+
+    def fake_connect(url, **options):
+        seen.update(options)
+        raise OSError("stop here")
+
+    monkeypatch.setattr(market_stream, "connect", fake_connect)
+    feed = market_stream.Book()
+    feed.listeners.add(object())
+    monkeypatch.setattr(market_stream, "_stopping", False)
+
+    async def once():
+        task = asyncio.create_task(feed.run())
+        await asyncio.sleep(0.05)
+        task.cancel()
+
+    asyncio.run(once())
+    assert seen["ssl"] is market_stream.TRUSTED
