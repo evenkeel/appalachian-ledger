@@ -83,10 +83,11 @@ def bill(days_until, name="Car registration", amount="86.00", id=7):
     }
 
 
-def card(balance="1284.36", limit="6000.00", utilization="21.4", next_due="2026-11-28"):
+def card(balance="1284.36", limit="6000.00", utilization="21.4", next_due="2026-11-28", due_now=None):
     return {
         "name": "Ridgeline Visa",
         "balance": balance,
+        "due_now": balance if due_now is None else due_now,
         "limit": limit,
         "utilization": utilization,
         "next_due": next_due,
@@ -162,6 +163,10 @@ def test_card_due_reminds_then_cautions_and_ignores_a_paid_card():
     assert lit(due(0))["card"]["title"] == "Ridgeline Visa payment is due today"
     assert "card" not in lit(reading(debt__cards=[card(balance="0.00", utilization="0.0", next_due="2026-11-20")]))
     assert "card" not in lit(reading(debt__cards=[card(next_due=None)]))
+    # Paid this cycle, then bought more: the new balance waits for the next due date.
+    assert "card" not in lit(reading(debt__cards=[card(balance="80.00", due_now="0.00", next_due="2026-11-20")]))
+    partly = lit(reading(debt__cards=[card(balance="380.00", due_now="100.00", next_due="2026-11-20")]))["card"]
+    assert partly["rows"][0]["value"] == "100.00"
 
 
 def test_spend_pace_needs_both_twenty_percent_and_150_dollars():

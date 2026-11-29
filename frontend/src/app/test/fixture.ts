@@ -68,7 +68,7 @@ export const reading: DashboardData = {
     missing_conversions: 0,
   },
   debt: {
-    cards: [{ account_id: 10, name: "Ridgeline Visa", balance: "1284.36", limit: "6000.00", utilization: "21.4", due_day: 28, next_due: "2026-11-28" }],
+    cards: [{ account_id: 10, name: "Ridgeline Visa", balance: "1284.36", limit: "6000.00", utilization: "21.4", due_day: 28, next_due: "2026-11-28", due_now: "1284.36" }],
     loans: [{ account_id: 11, name: "Home mortgage", balance: "209920.00", change: { since: "2026-06-30", amount: "-4080.00" } }],
   },
   budgets: { month_elapsed_percent: "63.3", items: [{ category_id: 2, category: "Groceries", planned_usd: "900.00", spent_usd: "648.20", percent: "72.0" }] },

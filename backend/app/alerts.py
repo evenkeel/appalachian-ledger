@@ -280,7 +280,8 @@ def evaluate(reading, facts, thresholds=None):
     # Card due: a calm reminder that becomes a caution in the last days.
     due = []
     for card in reading["debt"]["cards"]:
-        if card["next_due"] and cents(card["balance"]) > 0:
+        # A card already paid this cycle stays quiet, even with new charges on it.
+        if card["next_due"] and cents(card.get("due_now", card["balance"])) > 0:
             away = (date.fromisoformat(card["next_due"]) - today).days
             if 0 <= away <= t.card.advisory_days:
                 due.append((away, card))
@@ -295,7 +296,10 @@ def evaluate(reading, facts, thresholds=None):
                 f"{card['name']} payment is due {'today' if away == 0 else short_date(card['next_due'])}",
                 "Paying by the due date avoids a late fee and interest on the whole balance.",
                 panel="debt",
-                rows=[row(item["name"], f"due {short_date(item['next_due'])}", item["balance"]) for _, item in due],
+                rows=[
+                    row(item["name"], f"due {short_date(item['next_due'])}", item.get("due_now", item["balance"]))
+                    for _, item in due
+                ],
                 action={"label": "Open accounts", "route": "accounts"},
             )
         )
