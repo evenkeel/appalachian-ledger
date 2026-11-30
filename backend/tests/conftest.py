@@ -35,6 +35,7 @@ def database():
     Path(engine.url.database).unlink(missing_ok=True)
     app_db.PEOPLE_FILE.unlink(missing_ok=True)
     shutil.rmtree(app_db.DATA_DIR / "ledgers", ignore_errors=True)
+    shutil.rmtree(app_db.DATA_DIR / "backups", ignore_errors=True)
     for extra in app_db.DATA_DIR.glob("*.before-people.db"):
         extra.unlink()
     price_sync._answered.clear()

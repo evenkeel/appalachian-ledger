@@ -69,6 +69,8 @@ Each person has their own SQLite file. It holds everything that is theirs: accou
 
 **Upgrade from a single ledger.** At startup, if `people.db` has nobody and the ledger file has an owner with a password, the app saves a copy of the ledger beside it (`<name>.before-people.db`), then copies the username and password hash into `people.db`. Migration `0016_people` then removes the ledger's own `sessions` and `login_attempts` tables and empties `users.password_hash`. No money table is rewritten. Everyone signs in once more after the upgrade.
 
+**Every upgrade is copied first.** Before startup runs any migration, `startup.save_before_upgrade` copies each ledger that is about to change, plus `people.db`, into `backups/before-upgrade-<date>/` using SQLite's backup API, and checks each copy. If a copy fails, startup stops before any file is changed. The newest five such folders are kept (`KEEP_UPGRADE_BACKUPS`). A brand-new, empty ledger is not copied.
+
 **Sign-in screen.** `/api/auth/status` says whether anyone has a ledger and never who. The names offered on the sign-in screen are the ones that have signed in on that browser, kept in its local storage. This gives a household one-tap names on the family computer without letting someone who has not signed in list who uses the app. `/api/auth/setup` starts a new person's ledger from the sign-in screen; after the first person it shares the sign-in attempt limit.
 
 ## Income sources

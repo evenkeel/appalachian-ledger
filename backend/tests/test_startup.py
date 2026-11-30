@@ -1,9 +1,14 @@
+import sqlite3
+
 import pytest
 from pathlib import Path
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import select, text
 
-from app.db import SessionLocal, engine
+from app import db as app_db, startup
+from app.db import People, SessionLocal, engine, ledger_engine
+from app.people import Person
+from app.version import VERSION
 from app.main import app
 from app.startup import ensure_schema
 from conftest import new_account, transaction
@@ -68,3 +73,96 @@ def test_api_does_not_start_workers_if_migration_fails(monkeypatch):
     monkeypatch.setattr("app.main.PriceWorker.start", lambda self: pytest.fail("Worker started before migration"))
     with pytest.raises(RuntimeError, match="Migration failed"), TestClient(app):
         pass
+
+
+def _rows(path):
+    with sqlite3.connect(path) as conn:
+        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+        return {t: sorted(conn.execute(f'SELECT * FROM "{t}"').fetchall(), key=repr) for t in tables}
+
+
+def _set_back_to_0016(path):
+    """Put a current ledger back the way 0016 left it: no income-source tables yet."""
+    for made in app_db._ledgers.values():
+        made.dispose()
+    with sqlite3.connect(path) as conn:
+        for table in ("income_entry_sources", "income_source_names", "income_sources"):
+            conn.execute(f"DROP TABLE {table}")
+        conn.execute("ALTER TABLE income_schedules DROP COLUMN source_id")
+        conn.execute("UPDATE alembic_version SET version_num='0016_people'")
+
+
+def _upgrade_copies():
+    return sorted(p for p in startup.BACKUPS.glob(f"{startup.UPGRADE_PREFIX}*") if p.is_dir())
+
+
+def test_an_upgrade_saves_a_copy_of_every_ledger_first(owner):
+    account = new_account(owner)
+    transaction(owner, account, amount="25")
+    second = TestClient(app)
+    made = second.post("/api/auth/setup", json={"username": "second", "password": "another-long-password"})
+    assert made.status_code == 200, made.text
+    with People() as people:
+        other = Path(
+            ledger_engine(people.scalar(select(Person.ledger).where(Person.username == "second"))).url.database
+        )
+    first = Path(engine.url.database)
+    _set_back_to_0016(first)
+    _set_back_to_0016(other)
+    before_first, before_other = _rows(first), _rows(other)
+    assert not _upgrade_copies()
+
+    ensure_schema()
+
+    (folder,) = _upgrade_copies()
+    data = app_db.DATA_DIR.resolve()
+    assert _rows(folder / first.resolve().relative_to(data)) == before_first
+    assert _rows(folder / other.resolve().relative_to(data)) == before_other
+    assert (folder / "people.db").exists()
+    note = (folder / "README.txt").read_text()
+    assert "0016_people" in note and "To go back" in note
+    # The live ledgers did upgrade, with the money untouched.
+    with sqlite3.connect(first) as conn:
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0017_income_sources"
+    assert _rows(first)["journal_entries"] == before_first["journal_entries"]
+
+
+def test_no_copy_when_nothing_needs_upgrading(owner):
+    new_account(owner)
+    ensure_schema()
+    ensure_schema()
+    assert not _upgrade_copies()
+
+
+def test_only_the_newest_upgrade_copies_are_kept(owner, monkeypatch):
+    monkeypatch.setattr(startup, "KEEP_UPGRADE_BACKUPS", 2)
+    path = Path(engine.url.database)
+    for _ in range(4):
+        _set_back_to_0016(path)
+        ensure_schema()
+    assert len(_upgrade_copies()) == 2
+    keepsake = startup.BACKUPS / "my-own-copy.db"
+    keepsake.write_bytes(b"")
+    _set_back_to_0016(path)
+    ensure_schema()
+    assert keepsake.exists()  # only the app's own upgrade copies are ever removed
+
+
+def test_if_the_copy_fails_nothing_is_upgraded(owner, monkeypatch):
+    path = Path(engine.url.database)
+    _set_back_to_0016(path)
+    before = _rows(path)
+
+    def broken(source, dest):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(startup, "copy_sqlite", broken)
+    with pytest.raises(RuntimeError, match="nothing was upgraded"):
+        ensure_schema()
+    assert _rows(path) == before
+    assert not _upgrade_copies()
+
+
+def test_the_running_version_is_public():
+    with TestClient(app) as started:
+        assert started.get("/api/version").json() == {"version": VERSION}

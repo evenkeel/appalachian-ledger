@@ -1,5 +1,5 @@
 import { AuditTrail } from "./Audit";
-import type { FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api, download, setCsrf } from "../../lib/api";
 import { Panel } from "../dashboard/panels";
 import type { Route } from "../lib/router";
@@ -12,6 +12,7 @@ import { ImportCsv } from "./ImportCsv";
 import { MissingPrices } from "./MissingPrices";
 import { Node } from "./Node";
 import { Note, useAction, useLists } from "./controls";
+import { Updates, desktopBridge } from "./Updates";
 import "./settings.css";
 import { usePrivacy } from "../lib/privacy";
 
@@ -50,8 +51,36 @@ export function Settings({ go, onChanged }: { go: (route: Route) => void; onChan
         <div className="band">This ledger</div>
         <Password />
         <AuditTrail className="c8" />
+
+        {desktopBridge() && (
+          <>
+            <div className="band">This app</div>
+            <Updates />
+          </>
+        )}
       </div>
+      <AppVersion />
     </div>
+  );
+}
+
+/** Which build this is, so a bug report can say. Shows nothing if it can't be read. */
+function AppVersion() {
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api<{ version: string }>("/version")
+      .then((reply) => live && setVersion(reply.version))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!version) return null;
+  return (
+    <p className="hint set-version">
+      Appalachian Bitcoin version {version}. If something goes wrong, include this version when you tell us about it.
+    </p>
   );
 }
 

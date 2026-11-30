@@ -14,4 +14,6 @@ The Markets screen draws its charts with TradingView Lightweight Charts™, used
 
 TradingView Lightweight Charts™ — Copyright (с) 2025 TradingView, Inc. https://www.tradingview.com/
 
-Dependencies retain their own licenses. Exact resolved JavaScript dependencies are recorded in `frontend/package-lock.json`; Python runtime packages are pinned in `backend/requirements.txt`.
+The desktop app is built with Tauri and its single-instance and updater plugins, each used under the MIT License or the Apache License 2.0 (the user's choice in each case).
+
+Dependencies retain their own licenses. Exact resolved JavaScript dependencies are recorded in `frontend/package-lock.json`; Python runtime packages are pinned in `backend/requirements.txt`; Rust dependencies of the desktop app are locked in `desktop/src-tauri/Cargo.lock`.
