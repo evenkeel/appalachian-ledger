@@ -14,7 +14,7 @@ It does not need Docker, Python or a terminal.
   closes the engine's input, and it stops cleanly.
 - The ledger lives in the computer's app-data folder:
   `~/Library/Application Support/com.appalachianbitcoin.desktop/` on a Mac and
-  `%APPDATA%\com.appalachianbitcoin.desktop\` on Windows (`ledger.db`, plus `engine.log` for problems). Only one copy can run at a time.
+  `%APPDATA%\com.appalachianbitcoin.desktop\` on Windows (`ledger.db`, `people.db` and `ledgers/` for other people, `backups/` for the copies saved before each upgrade, plus `engine.log` for problems; see `docs/backup-and-restore.md`). Only one copy can run at a time.
 
 ## Build (Windows)
 

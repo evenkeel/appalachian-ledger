@@ -50,6 +50,7 @@ from .tracking import tracking_report
 from .overview_metrics import debt_gauge, dominance_history
 from .account_activity import account_activity
 from .startup import ensure_schema, everyone, migrate
+from .version import VERSION
 from .planning import router as planning_router
 from .retirement_plan import router as retirement_router
 from .spending_history import router as spending_history_router
@@ -75,7 +76,7 @@ async def lifespan(app):
 
 
 app = FastAPI(
-    lifespan=lifespan, title="Appalachian Bitcoin", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None
+    lifespan=lifespan, title="Appalachian Bitcoin", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None
 )
 app.include_router(planning_router)
 app.include_router(retirement_router)
@@ -124,6 +125,12 @@ async def integrity_error(request, exc):
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/api/version")
+def version():
+    """Which build is running, for Settings and for bug reports. Nothing private."""
+    return {"version": VERSION}
 
 
 STARTING_CATEGORIES = [

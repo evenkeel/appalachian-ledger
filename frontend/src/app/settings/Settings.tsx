@@ -1,5 +1,5 @@
 import { AuditTrail } from "./Audit";
-import type { FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api, download, setCsrf } from "../../lib/api";
 import { Panel } from "../dashboard/panels";
 import type { Route } from "../lib/router";
@@ -51,7 +51,28 @@ export function Settings({ go, onChanged }: { go: (route: Route) => void; onChan
         <Password />
         <AuditTrail className="c8" />
       </div>
+      <AppVersion />
     </div>
+  );
+}
+
+/** Which build this is, so a bug report can say. Shows nothing if it can't be read. */
+function AppVersion() {
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api<{ version: string }>("/version")
+      .then((reply) => live && setVersion(reply.version))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!version) return null;
+  return (
+    <p className="hint set-version">
+      Appalachian Bitcoin version {version}. If something goes wrong, include this version when you tell us about it.
+    </p>
   );
 }
 

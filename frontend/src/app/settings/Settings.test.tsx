@@ -73,6 +73,7 @@ beforeEach(() => {
     "GET /categories": () => categories,
     "GET /prices/conversions": () => ({ missing: 0, items: [] }),
     "POST /auth/password": () => ({ username: "owner", csrf: "fresh-token" }),
+    "GET /version": () => ({ version: "0.1.0-beta.4" }),
   };
   vi.mocked(api).mockImplementation(async (path: string, method = "GET", body?: unknown) => {
     const reply = replies[`${method} ${path}`];
@@ -583,5 +584,21 @@ describe("your own node", () => {
     expect(result).toHaveTextContent("On the node₿23,025,800");
     expect(result).toHaveTextContent("In the ledger₿23,000,000");
     expect(result).toHaveTextContent("Difference₿25,800");
+  });
+});
+
+describe("version", () => {
+  it("shows which version is running, for bug reports", async () => {
+    open();
+    expect(await screen.findByText(/Appalachian Bitcoin version 0\.1\.0-beta\.4/)).toBeInTheDocument();
+  });
+
+  it("shows nothing when the version can't be read", async () => {
+    replies["GET /version"] = () => {
+      throw new Error("offline");
+    };
+    open();
+    await screen.findByText("Settings");
+    expect(screen.queryByText(/Appalachian Bitcoin version/)).not.toBeInTheDocument();
   });
 });

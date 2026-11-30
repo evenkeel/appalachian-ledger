@@ -25,6 +25,9 @@ jobs:
         with:
           node-version: '24'
       - uses: dtolnay/rust-toolchain@stable
+      - name: Stamp the release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python scripts/stamp-version.py "$GITHUB_REF_NAME"
       - run: npm ci
         working-directory: frontend
       - name: Build the app and the .dmg
@@ -80,6 +83,9 @@ jobs:
         with:
           node-version: '24'
       - uses: dtolnay/rust-toolchain@stable
+      - name: Stamp the release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python scripts/stamp-version.py "$GITHUB_REF_NAME"
       - run: npm ci
         working-directory: frontend
       - name: Build the app and the installer
@@ -127,7 +133,9 @@ jobs:
         run: |
           cp mac-app/*.dmg Appalachian-Bitcoin-mac.dmg
           cp windows-app/*.exe Appalachian-Bitcoin-windows-setup.exe
-          gh release create "$GITHUB_REF_NAME" Appalachian-Bitcoin-mac.dmg Appalachian-Bitcoin-windows-setup.exe \
+          # Testers can check a download with: shasum -a 256 <file> (Mac) or certutil -hashfile <file> SHA256 (Windows).
+          sha256sum Appalachian-Bitcoin-mac.dmg Appalachian-Bitcoin-windows-setup.exe > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" Appalachian-Bitcoin-mac.dmg Appalachian-Bitcoin-windows-setup.exe SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --prerelease \
             --title "Appalachian Bitcoin $GITHUB_REF_NAME (beta)" \
-            --notes "Beta for Macs with Apple silicon (M1 or newer) and for Windows 10 and 11. Not yet signed. On a Mac, the first time you open it, go to System Settings → Privacy & Security and click Open Anyway. On Windows, if it says Windows protected your PC, click More info, then Run anyway."
+            --notes "Beta for Macs with Apple silicon (M1 or newer) and for Windows 10 and 11. Not yet signed. On a Mac, the first time you open it, go to System Settings → Privacy & Security and click Open Anyway. On Windows, if it says Windows protected your PC, click More info, then Run anyway. SHA256SUMS.txt lists each file's checksum. Settings shows which version you are running; please include it when you report a problem."

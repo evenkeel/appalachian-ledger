@@ -105,7 +105,7 @@ QUERY = {
     "/api/reports": {"months": 6},
 }
 # Routes that hold no ledger data: market feeds and the optional node, which need the network.
-NOT_LEDGER = re.compile(r"^/api/(market/|node/status|node/wallets/\{id\}/reconcile|health$)")
+NOT_LEDGER = re.compile(r"^/api/(market/|node/status|node/wallets/\{id\}/reconcile|health$|version$)")
 BEFORE_SIGN_IN = {"/api/auth/status", "/api/auth/setup", "/api/auth/login"}
 
 

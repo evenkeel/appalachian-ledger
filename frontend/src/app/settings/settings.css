@@ -538,3 +538,8 @@
     gap: 0;
   }
 }
+
+.set-page .set-version {
+  margin-top: 24px;
+  text-align: center;
+}
