@@ -3,6 +3,11 @@
 //! The window starts the bundled engine (the same Python engine the Docker install
 //! runs), waits until it answers, then shows the ledger from it. The engine listens only
 //! on this computer. When the app quits, the engine's input closes and it stops cleanly.
+//!
+//! Settings → Updates can check for a new version and install it (`check_update`,
+//! `install_update`). Nothing checks on its own: the app goes online for this only when someone
+//! presses the button. An update is downloaded and its signature checked first; then the engine
+//! is stopped the same way as on quit, the new version is installed, and the app opens again.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -11,12 +16,14 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use tauri::webview::DownloadEvent;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_updater::UpdaterExt;
 
 /// One fixed port, so the interface's saved layouts (kept per address) survive restarts.
 const PREFERRED_PORT: u16 = 47821;
@@ -27,6 +34,9 @@ struct Engine(Mutex<Option<Child>>);
 /// Set once the engine answers. From then on the window stays on the ledger.
 static LEDGER_PORT: OnceLock<u16> = OnceLock::new();
 
+/// Set while an update is downloading or installing, so a second press does nothing.
+static UPDATING: AtomicBool = AtomicBool::new(false);
+
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -36,6 +46,8 @@ fn main() {
                 let _ = window.set_focus();
             }
         }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![check_update, install_update])
         .manage(Engine(Mutex::new(None)))
         .setup(|app| {
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -203,6 +215,84 @@ fn stop_engine(app: &AppHandle) {
     }
     let _ = child.kill();
     let _ = child.wait();
+}
+
+#[derive(serde::Serialize)]
+struct UpdateCheck {
+    current: String,
+    /// The newer version, if there is one.
+    available: Option<String>,
+    notes: Option<String>,
+}
+
+/// Ask the release feed whether a newer version exists. Sends nothing about the ledger.
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<UpdateCheck, String> {
+    let current = app.package_info().version.to_string();
+    let update = app
+        .updater()
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(UpdateCheck {
+        current,
+        available: update.as_ref().map(|u| u.version.clone()),
+        notes: update.and_then(|u| u.body),
+    })
+}
+
+/// Download `version`, check its signature, stop the engine, install it and open the app again.
+/// On Windows the installer closes this app itself and opens the new one when it is done.
+#[tauri::command]
+async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
+    if UPDATING.swap(true, Ordering::SeqCst) {
+        return Err("An update is already being installed.".into());
+    }
+    let result = download_and_install(&app, &version).await;
+    if let Err(problem) = &result {
+        note_in_log(&app, &format!("update to {version} failed: {problem}"));
+        if ENGINE_STOPPED.load(Ordering::SeqCst) {
+            // The ledger can't run without its engine: open the app again, as it was.
+            app.restart();
+        }
+        UPDATING.store(false, Ordering::SeqCst);
+    }
+    result
+}
+
+/// Set once the engine has been stopped for an install.
+static ENGINE_STOPPED: AtomicBool = AtomicBool::new(false);
+
+async fn download_and_install(app: &AppHandle, version: &str) -> Result<(), String> {
+    let update = app
+        .updater()
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("There is no newer version to install.")?;
+    if update.version != version {
+        return Err(format!("The newest version is now {}. Check again.", update.version));
+    }
+    // `download` checks the signature; nothing is installed from a file that fails it.
+    let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+    note_in_log(app, &format!("installing update {version}"));
+    // Let the engine finish writing and close the ledger before any file is replaced.
+    stop_engine(app);
+    ENGINE_STOPPED.store(true, Ordering::SeqCst);
+    update.install(bytes).map_err(|e| e.to_string())?;
+    // Windows does not get here: the installer has already closed the app.
+    app.restart();
+}
+
+/// A line in engine.log, the file the app already points people to when something goes wrong.
+fn note_in_log(app: &AppHandle, line: &str) {
+    if let Ok(data) = app.path().app_data_dir() {
+        if let Ok(mut log) = OpenOptions::new().create(true).append(true).open(data.join("engine.log")) {
+            let _ = writeln!(log, "[app] {line}");
+        }
+    }
 }
 
 fn js_string(text: &str) -> String {

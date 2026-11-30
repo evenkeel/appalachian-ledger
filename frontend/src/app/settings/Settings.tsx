@@ -12,6 +12,7 @@ import { ImportCsv } from "./ImportCsv";
 import { MissingPrices } from "./MissingPrices";
 import { Node } from "./Node";
 import { Note, useAction, useLists } from "./controls";
+import { Updates, desktopBridge } from "./Updates";
 import "./settings.css";
 import { usePrivacy } from "../lib/privacy";
 
@@ -50,6 +51,13 @@ export function Settings({ go, onChanged }: { go: (route: Route) => void; onChan
         <div className="band">This ledger</div>
         <Password />
         <AuditTrail className="c8" />
+
+        {desktopBridge() && (
+          <>
+            <div className="band">This app</div>
+            <Updates />
+          </>
+        )}
       </div>
       <AppVersion />
     </div>

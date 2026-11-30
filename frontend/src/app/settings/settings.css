@@ -543,3 +543,8 @@
   margin-top: 24px;
   text-align: center;
 }
+
+.set-page .set-update-notes {
+  white-space: pre-line;
+  margin: 8px 0 0;
+}

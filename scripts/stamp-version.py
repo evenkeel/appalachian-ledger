@@ -1,11 +1,16 @@
-"""Write a release tag's version into every place the app reports it.
+"""Prepare a release build: write the tag's version everywhere the app reports it.
 
-    python scripts/stamp-version.py v0.1.0-beta.4
+    python scripts/stamp-version.py v0.1.0-beta.4 [--updater-artifacts]
 
-The backend gets the full version; Settings shows it and bug reports can quote it. The desktop
-installers get only the numeric part (0.1.0), because macOS and Windows installer metadata accept
-numbers only. Run by the Desktop app workflow on a version tag; a source
-checkout keeps "0.1.0-dev".
+The backend (Settings shows it, and bug reports can quote it) and the desktop app both get the
+full version, beta number included. The in-app updater compares these versions, so beta.5 must
+read as newer than beta.4. Tauri drops the "-beta.N" part only from the one Windows field that
+must be numeric.
+
+With --updater-artifacts the desktop build also writes the signed update files that Settings →
+Updates installs. That needs the release signing key (TAURI_SIGNING_PRIVATE_KEY) and the
+matching public key in tauri.conf.json; see desktop/README.md. The Desktop app workflow runs
+this on version tags only. A source checkout keeps "0.1.0-dev".
 """
 
 import json
@@ -14,31 +19,38 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TAG = re.compile(r"^v(?P<number>\d+\.\d+\.\d+)(?P<pre>-(?:alpha|beta|rc)\.\d+)?$")
+TAG = re.compile(r"^v\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$")
+PLACEHOLDER = "REPLACE_WITH"
+TAURI_CONF = ROOT / "desktop/src-tauri/tauri.conf.json"
 
 
-def stamp_json(path, version):
-    data = json.loads(path.read_text(encoding="utf-8"))
-    data["version"] = version
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-
-def main(tag):
-    match = TAG.match(tag)
-    if not match:
+def main(args):
+    if not args or args[0].startswith("-") or set(args[1:]) - {"--updater-artifacts"}:
+        sys.exit(__doc__)
+    tag = args[0]
+    if not TAG.match(tag):
         sys.exit(f"Not a release tag: {tag!r} (expected v1.2.3 or v1.2.3-beta.4)")
-    full, number = tag[1:], match["number"]
+    version = tag[1:]
+
     version_py = ROOT / "backend/app/version.py"
     text = version_py.read_text(encoding="utf-8")
-    stamped = re.sub(r'^VERSION = ".*"$', f'VERSION = "{full}"', text, count=1, flags=re.M)
-    if stamped == text and f'VERSION = "{full}"' not in text:
+    stamped, found = re.subn(r'^VERSION = ".*"$', f'VERSION = "{version}"', text, count=1, flags=re.M)
+    if not found:
         sys.exit("Could not find the VERSION line in backend/app/version.py")
     version_py.write_text(stamped, encoding="utf-8")
-    stamp_json(ROOT / "desktop/src-tauri/tauri.conf.json", number)
-    print(f"Stamped {full} (installers: {number})")
+
+    conf = json.loads(TAURI_CONF.read_text(encoding="utf-8"))
+    conf["version"] = version
+    if "--updater-artifacts" in args:
+        if PLACEHOLDER in conf["plugins"]["updater"]["pubkey"]:
+            sys.exit(
+                "The updater's public key is still a placeholder in desktop/src-tauri/tauri.conf.json. "
+                "See desktop/README.md, 'Signing updates'."
+            )
+        conf["bundle"]["createUpdaterArtifacts"] = True
+    TAURI_CONF.write_text(json.dumps(conf, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"Stamped {version}" + (" with signed update files" if "--updater-artifacts" in args else ""))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    main(sys.argv[1])
+    main(sys.argv[1:])
