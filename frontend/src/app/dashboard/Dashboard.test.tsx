@@ -152,8 +152,10 @@ describe("dashboard", () => {
     const label = "Cost of living: the same life, priced two ways";
     await waitFor(() => expect(screen.getByLabelText(label)).toHaveTextContent("Since June 2026, a month of your life costs +4.8% in dollars and −11.7% in bitcoin."));
     const two = screen.getByLabelText(label);
-    expect(within(two).getByText("$2,946.10")).toBeInTheDocument();
-    expect(within(two).getByText("₿2,584,298")).toBeInTheDocument();
+    expect(two).toHaveTextContent("$2,946.10, from");
+    expect(two).toHaveTextContent("₿2,584,298, from");
+    // The same amounts sit on each side of the chart, dollars on the left and bitcoin on the right.
+    expect([...two.querySelectorAll(".cost-tag")].map((node) => node.textContent)).toEqual(["$2,946", "₿2,584,298"]);
   });
 
   it("leaves a month out of the bitcoin line rather than guess a missing price", async () => {

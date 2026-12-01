@@ -1,14 +1,14 @@
 /* Panels that need history: Cost of living, Spending bridge and Money flow.
    All sums stay in integers or decimal strings; numbers are for coordinates only. */
-import { useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent, ReactNode } from "react";
 import { api } from "../../lib/api";
 import { analyzeSpending } from "../../lib/spendingAnalysis";
 import type { SpendingAnalysis } from "../../lib/spendingAnalysis";
 import type { Category, Report, Transaction } from "../../lib/types";
 import { Scrub, axisLabels, monthsBetween, RangeControl, useRange } from "../design/timeline";
 import type { Span } from "../design/timeline";
-import { btc, cents, fromCents, longMonth, monthName, monthYear, plural, shortMonthYear, usd } from "../lib/format";
+import { btc, cents, fromCents, longMonth, monthName, monthYear, plural, shortMonthYear, usd, usdWhole } from "../lib/format";
 import type { Lens } from "../lib/session";
 import { measureText, useFontsReady } from "../lib/measureText";
 import { useSize } from "../lib/useSize";
@@ -85,29 +85,46 @@ export function useSpendingData(data: DashboardData | null): SpendingData {
 
 const signed = (percent: number) => `${percent >= 0 ? "+" : "−"}${Math.abs(percent).toFixed(1)}%`;
 
-/** Gridlines for an index drawn on a proportional scale, as index values (100 is the start). The steps
-    widen with the range, so a calm year gets tens of percent and a full cycle gets doublings and halvings. */
-export function indexTicks(lo: number, hi: number, y: (value: number) => number, gap = 24) {
-  const ratio = hi / lo;
-  const changes =
-    ratio >= 4
-      ? [-93.75, -87.5, -75, -50, 100, 300, 700, 1500, 3100]
-      : ratio >= 2
-        ? [-75, -50, -25, 50, 100, 200, 300, 500]
-        : ratio >= 1.4
-          ? [-40, -20, 25, 50, 75, 100]
-          : ratio >= 1.15
-            ? [-30, -20, -10, 10, 20, 30, 40, 50]
-            : [-10, -5, 5, 10, 15];
-  const kept = [100];
-  // Nearest the start first, so a crowded chart keeps the lines that are easiest to read against.
-  for (const value of changes.map((change) => 100 + change).sort((a, b) => Math.abs(Math.log(a / 100)) - Math.abs(Math.log(b / 100))))
-    if (value >= lo && value <= hi && kept.every((other) => Math.abs(y(other) - y(value)) >= gap)) kept.push(value);
-  return kept.sort((a, b) => a - b);
+/** Round dollar amounts for gridlines on a proportional scale. Tries even steps first (every $100, every $500)
+    and, for a range of doublings, the 1-2-5 amounts that sit evenly on such a scale; keeps whichever set
+    gives the most lines without crowding them. */
+export function dollarTicks(lo: number, hi: number, y: (dollars: number) => number, gap = 22) {
+  const sets: number[][] = [];
+  const first = Math.floor(Math.log10(lo)),
+    last = Math.ceil(Math.log10(hi));
+  for (let power = first - 2; power <= last; power += 1)
+    for (const step of [1, 2, 2.5, 5].map((m) => m * 10 ** power)) {
+      const from = Math.ceil(lo / step),
+        to = Math.floor(hi / step);
+      if (!Number.isInteger(step) || to < from || to - from > 12) continue;
+      sets.push(Array.from({ length: to - from + 1 }, (_, k) => (from + k) * step));
+    }
+  for (const mantissas of [[1, 2, 5], [1, 3], [1]]) {
+    const set: number[] = [];
+    for (let power = first; power <= last; power += 1) for (const m of mantissas) if (m * 10 ** power >= lo && m * 10 ** power <= hi) set.push(m * 10 ** power);
+    sets.push(set);
+  }
+  const fits = (set: number[]) => set.every((value, i) => i === 0 || Math.abs(y(set[i - 1]) - y(value)) >= gap);
+  return sets.filter((set) => set.length && fits(set)).reduce<number[]>((best, set) => (set.length > best.length ? set : best), []);
 }
-const tickText = (value: number) => (value === 100 ? "0%" : `${value > 100 ? "+" : "−"}${Number(Math.abs(value - 100).toFixed(2))}%`);
 
-/** The same monthly cost of living, indexed to the first full month of the span shown, in both units. */
+/** Bitcoin beside a dollar gridline, short and to two figures (₿8.3M): the line sits where the dollars are round,
+    so the bitcoin there is not, and the tags give the exact amounts. */
+export function roundBitcoin(value: number) {
+  const short = (scaled: number, suffix: string) => `₿${Number(scaled.toPrecision(2)).toLocaleString("en-US")}${suffix}`;
+  if (value >= 1e9) return short(value / 1e9, "B");
+  if (value >= 1e6) return short(value / 1e6, "M");
+  if (value >= 1e4) return short(value / 1e3, "k");
+  return btc(String(Math.round(value)));
+}
+const dollarsWhole = (value: number) => usdWhole(value.toFixed(2));
+// Chart figures are 10px B612; a generous width per character keeps tags and gutters from clipping.
+const textWidth = (text: string, bold = false) => text.length * (bold ? 6.5 : 6.1);
+
+type Line = "usd" | "btc";
+
+/** The same monthly cost of living in both units: dollars against the left side, bitcoin against the right.
+    Both lines start at the first full month of the span shown, on one proportional scale, so they can be compared. */
 export function CostOfLivingPanel({
   className,
   data,
@@ -130,6 +147,9 @@ export function CostOfLivingPanel({
   }, [periods]);
   const range = useRange(calendar.length, span);
   const [at, setAt] = useState<number | null>(null);
+  // The line under the pointer, or the side of the chart it is over.
+  const [focus, setFocus] = useState<Line | null>(null);
+  const drawn = useRef<{ W: number; at: (line: Line, i: number) => number | null } | null>(null);
   const name = "Cost of living",
     plain = "the same life, priced two ways";
   const spent = (p: Period) => p.usd !== null && cents(p.usd) > 0n;
@@ -164,17 +184,18 @@ export function CostOfLivingPanel({
       </Panel>
     );
   const n = months.length;
-  const indexUsd = months.map((p) => (spent(p) ? (Number(p.usd) / Number(base.usd)) * 100 : null));
-  const indexBtc = months.map((p) => (priced(p) ? (Number(p.bitcoin) / Number(base.bitcoin)) * 100 : null));
-  const dollars = indexUsd[months.indexOf(last)]! - 100;
-  const bitcoin = indexBtc[months.indexOf(lastPriced)]! - 100;
+  const baseUsd = Number(base.usd),
+    baseBtc = Number(base.bitcoin);
+  // Each month as a share of the first, ×100. The drawing works in these; the sides turn them back into amounts.
+  const indexUsd = months.map((p) => (spent(p) ? (Number(p.usd) / baseUsd) * 100 : null));
+  const indexBtc = months.map((p) => (priced(p) ? (Number(p.bitcoin) / baseBtc) * 100 : null));
+  const lastAt = months.indexOf(last),
+    lastPricedAt = months.indexOf(lastPriced);
+  const dollars = indexUsd[lastAt]! - 100;
+  const bitcoin = indexBtc[lastPricedAt]! - 100;
   const partial = months.filter((p) => spent(p) && !priced(p)).length;
   const active = at === null ? null : months[Math.min(at, n - 1)];
   const since = shortMonthYear(base.period);
-  const change = (values: (number | null)[], month: Period) => {
-    const value = values[months.indexOf(month)];
-    return value === null ? null : `${signed(value - 100)} since ${since}`;
-  };
   const reading = (index: number) => {
     const p = months[index];
     return `${monthYear(p.period)}: ${spent(p) ? `${usd(p.usd)} in dollars` : "nothing spent"}${spent(p) ? `, ${priced(p) ? `${btc(p.bitcoin)} in bitcoin` : "no saved bitcoin price"}` : ""}`;
@@ -184,7 +205,34 @@ export function CostOfLivingPanel({
   const all = [...indexUsd, ...indexBtc].filter((v): v is number => v !== null);
   const low = Math.min(...all),
     high = Math.max(...all);
-  const pad = { l: 42, r: 60, t: 14, b: 20 };
+  // Each side is as wide as its longest figure, in a tag with room around it.
+  const usdTexts = months.filter(spent).map((p) => usdWhole(p.usd));
+  const btcTexts = months.filter(priced).map((p) => btc(p.bitcoin));
+  const gutter = (texts: string[]) => Math.ceil(Math.max(...texts.map((text) => textWidth(text, true)))) + 14;
+  const pad = { l: Math.max(52, gutter(usdTexts)), r: Math.max(52, gutter(btcTexts)), t: 26, b: 20 };
+  const pick = (event: PointerEvent<HTMLDivElement>) => {
+    const svg = event.currentTarget.querySelector("svg");
+    if (!svg || !drawn.current) return;
+    const box = svg.getBoundingClientRect();
+    const px = event.clientX - box.left,
+      py = event.clientY - box.top;
+    if (px < pad.l) return setFocus("usd");
+    if (px > box.width - pad.r) return setFocus("btc");
+    // Where each line crosses the pointer's column, between the months either side of it.
+    const along = ((px - pad.l) / Math.max(1, box.width - pad.l - pad.r)) * (n - 1);
+    const height = (line: Line) => {
+      const [a, b] = [drawn.current!.at(line, Math.floor(along)), drawn.current!.at(line, Math.ceil(along))];
+      if (a === null || b === null) return a ?? b;
+      return a + (b - a) * (along - Math.floor(along));
+    };
+    const distance = (line: Line) => {
+      const y = height(line);
+      return y === null ? Infinity : Math.abs(y - py);
+    };
+    const [usdGap, btcGap] = [distance("usd"), distance("btc")];
+    setFocus(Math.min(usdGap, btcGap) > 14 ? null : usdGap <= btcGap ? "usd" : "btc");
+  };
+  const fade = (line: Line) => (focus !== null && focus !== line ? 0.3 : 1);
   return (
     <Panel className={className} name={name} plain={plain} link={{ label: "Why", onClick: onWhy }}>
       <div className="lead">
@@ -202,126 +250,157 @@ export function CostOfLivingPanel({
         label={`Cost of living by month, ${monthYear(base.period)} to ${monthYear(last.period)}. Arrow keys read each month.`}
         count={n}
         at={at === null ? null : Math.min(at, n - 1)}
-        onAt={setAt}
+        onAt={(index) => {
+          setAt(index);
+          if (index === null) setFocus(null);
+        }}
         text={reading}
         left={pad.l}
         right={pad.r}
         style={{ flex: 1, minHeight: 190 }}
       >
-        <Frame
-          style={{ flex: 1, minHeight: 190 }}
-          label={`Monthly cost of living from ${monthYear(base.period)} to ${monthYear(last.period)}, compared with ${monthYear(base.period)}: dollars ${signed(dollars)}, bitcoin ${signed(bitcoin)}.`}
-        >
-          {(W, H) => {
-            // A proportional scale: doubling and halving are the same distance from the start, so a fall reads as large as a rise.
-            const room = Math.max(1.05, (high / low) ** 0.07);
-            const bottom = Math.log(low / room),
-              top = Math.log(high * room);
-            const x = (i: number) => pad.l + (n > 1 ? i / (n - 1) : 0) * (W - pad.l - pad.r);
-            const y = (v: number) => pad.t + (1 - (Math.log(v) - bottom) / (top - bottom)) * (H - pad.t - pad.b);
-            const line = (values: (number | null)[]) => {
-              let pen = false;
-              return values
-                .map((v, i) => {
-                  if (v === null) {
-                    pen = false;
-                    return "";
-                  }
-                  const segment = `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
-                  pen = true;
-                  return segment;
-                })
-                .join("");
-            };
-            // With a dot on every month a long span turns to beads; then only a month with no neighbour needs one to be seen.
-            const dots = (values: (number | null)[]) => values.map((v, i) => v !== null && (n <= 13 || ((values[i - 1] ?? null) === null && (values[i + 1] ?? null) === null)));
-            const usdDots = dots(indexUsd),
-              btcDots = dots(indexBtc);
-            const labels = axisLabels(
-              months.map((p) => p.period),
-              x,
-              { right: W - 4 },
-            );
-            const ends = [
-              { key: "usd", name: "Dollars", text: signed(dollars), index: months.indexOf(last), value: dollars + 100, fill: "var(--usd)", weight: 400 },
-              { key: "btc", name: "Bitcoin", text: signed(bitcoin), index: months.indexOf(lastPriced), value: bitcoin + 100, fill: "var(--btc)", weight: 700 },
-            ].map((end) => ({ ...end, at: y(end.value) }));
-            // Two-line labels need 28px each; when the lines end close together the labels part evenly around them.
-            const [upper, lower] = [...ends].sort((a, b) => a.at - b.at);
-            const short = 28 - (lower.at - upper.at);
-            if (short > 0) {
-              upper.at -= short / 2;
-              lower.at += short / 2;
-            }
-            const floor = H - pad.b - 12;
-            if (lower.at > floor) {
-              upper.at -= lower.at - floor;
-              lower.at = floor;
-            }
-            if (upper.at < pad.t) {
-              lower.at += pad.t - upper.at;
-              upper.at = pad.t;
-            }
-            const mark = at === null ? null : Math.min(at, n - 1);
-            return (
-              <>
-                {indexTicks(low, high, y).map((value) => (
-                  <g key={value}>
-                    <line x1={pad.l} x2={W - pad.r} y1={y(value)} y2={y(value)} stroke={value === 100 ? "var(--bezel)" : "var(--hairline)"} strokeDasharray={value === 100 ? "3 4" : undefined} />
-                    <text x={pad.l - 6} y={y(value) + 3.5} textAnchor="end" className={value === 100 ? "lbl" : undefined}>
-                      {tickText(value)}
+        <div style={{ display: "contents" }} onPointerMove={pick}>
+          <Frame
+            style={{ flex: 1, minHeight: 190 }}
+            label={`Monthly cost of living from ${monthYear(base.period)} to ${monthYear(last.period)}, dollars on the left and bitcoin on the right, both starting at ${monthYear(base.period)}'s cost: dollars ${usd(base.usd)} to ${usd(last.usd)} (${signed(dollars)}), bitcoin ${btc(base.bitcoin)} to ${btc(lastPriced.bitcoin)} (${signed(bitcoin)}).`}
+          >
+            {(W, H) => {
+              // A proportional scale: doubling and halving are the same distance from the start, so a fall reads as large as a rise.
+              const room = Math.max(1.05, (high / low) ** 0.07);
+              const bottom = Math.log(low / room),
+                top = Math.log(high * room);
+              const x = (i: number) => pad.l + (n > 1 ? i / (n - 1) : 0) * (W - pad.l - pad.r);
+              const y = (v: number) => pad.t + (1 - (Math.log(v) - bottom) / (top - bottom)) * (H - pad.t - pad.b);
+              const indexes = { usd: indexUsd, btc: indexBtc };
+              drawn.current = { W, at: (line, i) => (indexes[line][i] == null ? null : y(indexes[line][i]!)) };
+              const line = (values: (number | null)[]) => {
+                let pen = false;
+                return values
+                  .map((v, i) => {
+                    if (v === null) {
+                      pen = false;
+                      return "";
+                    }
+                    const segment = `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+                    pen = true;
+                    return segment;
+                  })
+                  .join("");
+              };
+              // With a dot on every month a long span turns to beads; then only a month with no neighbour needs one to be seen.
+              const dots = (values: (number | null)[]) => values.map((v, i) => v !== null && (n <= 13 || ((values[i - 1] ?? null) === null && (values[i + 1] ?? null) === null)));
+              const usdDots = dots(indexUsd),
+                btcDots = dots(indexBtc);
+              const labels = axisLabels(
+                months.map((p) => p.period),
+                x,
+                { right: W - pad.r + 4 },
+              );
+              // Gridlines at round dollars; the bitcoin beside each is the same share of the first month's bitcoin.
+              const start = y(100);
+              const toIndex = (amount: number) => (amount / baseUsd) * 100;
+              const grid = dollarTicks((Math.exp(bottom) * baseUsd) / 100, (Math.exp(top) * baseUsd) / 100, (amount) => y(toIndex(amount)))
+                .map((amount) => ({ amount, at: y(toIndex(amount)) }));
+              const mark = at === null ? null : Math.min(at, n - 1);
+              // The tags on each side: the month under the marker, or the latest month each line reaches.
+              const tags = (
+                [
+                  { key: "usd", index: mark ?? lastAt, text: (p: Period) => (spent(p) ? usdWhole(p.usd) : null), fill: "var(--usd)" },
+                  { key: "btc", index: mark ?? lastPricedAt, text: (p: Period) => (priced(p) ? btc(p.bitcoin) : null), fill: "var(--btc)" },
+                ] as const
+              ).flatMap((tag) => {
+                const text = tag.text(months[tag.index]),
+                  value = indexes[tag.key][tag.index];
+                if (text === null || value === null) return [];
+                const width = textWidth(text, true) + 8;
+                return [{ ...tag, text, width, at: Math.max(pad.t - 4, Math.min(H - pad.b, y(value))), left: tag.key === "usd" ? pad.l - 4 - width : W - pad.r + 4 }];
+              });
+              const tagAt = (key: Line) => tags.find((tag) => tag.key === key)?.at;
+              const clear = (key: Line, height: number) => {
+                const taken = tagAt(key);
+                return taken === undefined || Math.abs(taken - height) >= 12;
+              };
+              const ease = { transition: "opacity 0.15s ease, stroke-width 0.15s ease" };
+              return (
+                <>
+                  {/* A round amount right by the start keeps its figures but gives way to the dashed line. */}
+                  {grid.filter((tick) => Math.abs(tick.at - start) >= 9).map((tick) => (
+                    <line key={tick.amount} x1={pad.l} x2={W - pad.r} y1={tick.at} y2={tick.at} stroke="var(--hairline)" />
+                  ))}
+                  <line x1={pad.l} x2={W - pad.r} y1={start} y2={start} stroke="var(--bezel)" strokeDasharray="3 4" />
+                  {grid.map((tick) => (
+                    <g key={tick.amount}>
+                      {clear("usd", tick.at) && (
+                        <text x={pad.l - 6} y={tick.at + 3.5} textAnchor="end" style={{ fill: "var(--usd)", opacity: fade("usd"), ...ease }}>
+                          {dollarsWhole(tick.amount)}
+                        </text>
+                      )}
+                      {clear("btc", tick.at) && (
+                        <text x={W - pad.r + 6} y={tick.at + 3.5} style={{ fill: "var(--btc)", opacity: fade("btc"), ...ease }}>
+                          {roundBitcoin((tick.amount / baseUsd) * baseBtc)}
+                        </text>
+                      )}
+                    </g>
+                  ))}
+                  {months.map((p, i) => p.period.endsWith("-01") && i > 0 && <line key={p.period} x1={x(i)} x2={x(i)} y1={pad.t - 6} y2={H - pad.b + 12} stroke="var(--hairline)" />)}
+                  {labels.map((label) => (
+                    <text key={label.index} x={label.x} y={H - 4} textAnchor={label.anchor} className={label.year ? "lbl" : undefined}>
+                      {label.text}
                     </text>
-                  </g>
-                ))}
-                {months.map((p, i) => p.period.endsWith("-01") && i > 0 && <line key={p.period} x1={x(i)} x2={x(i)} y1={pad.t - 6} y2={H - pad.b + 12} stroke="var(--hairline)" />)}
-                {labels.map((label) => (
-                  <text key={label.index} x={label.x} y={H - 4} textAnchor={label.anchor} className={label.year ? "lbl" : undefined}>
-                    {label.text}
+                  ))}
+                  <path d={line(indexUsd)} fill="none" stroke="var(--usd)" strokeWidth={focus === "usd" ? 3 : 2} strokeLinejoin="round" style={{ opacity: fade("usd"), ...ease }} />
+                  <path d={line(indexBtc)} fill="none" stroke="var(--btc)" strokeWidth={focus === "btc" ? 3.4 : 2.4} strokeLinejoin="round" style={{ opacity: fade("btc"), ...ease }} />
+                  {months.map((p, i) => (
+                    <g key={p.period}>
+                      {usdDots[i] && <circle cx={x(i)} cy={y(indexUsd[i]!)} r="3" fill="var(--usd)" style={{ opacity: fade("usd") }} />}
+                      {btcDots[i] && <circle cx={x(i)} cy={y(indexBtc[i]!)} r="3" fill="var(--btc)" style={{ opacity: fade("btc") }} />}
+                    </g>
+                  ))}
+                  {/* Each side is named at its top, in its line's colour. */}
+                  <text x={pad.l - 6} y={9} textAnchor="end" style={{ fill: "var(--usd)", fontWeight: 700, opacity: fade("usd"), ...ease }}>
+                    Dollars
                   </text>
-                ))}
-                <path d={line(indexUsd)} fill="none" stroke="var(--usd)" strokeWidth="2" strokeLinejoin="round" />
-                <path d={line(indexBtc)} fill="none" stroke="var(--btc)" strokeWidth="2.4" strokeLinejoin="round" />
-                {months.map((p, i) => (
-                  <g key={p.period}>
-                    {usdDots[i] && <circle cx={x(i)} cy={y(indexUsd[i]!)} r="3" fill="var(--usd)" />}
-                    {btcDots[i] && <circle cx={x(i)} cy={y(indexBtc[i]!)} r="3" fill="var(--btc)" />}
-                  </g>
-                ))}
-                {ends.map((end) => (
-                  <text key={end.key} x={x(end.index) + 8} y={end.at} style={{ fill: end.fill, fontSize: 11, fontWeight: end.weight }}>
-                    <tspan x={x(end.index) + 8}>{end.name}</tspan>
-                    <tspan x={x(end.index) + 8} dy="12">
-                      {end.text}
-                    </tspan>
+                  <text x={W - pad.r + 6} y={9} style={{ fill: "var(--btc)", fontWeight: 700, opacity: fade("btc"), ...ease }}>
+                    Bitcoin
                   </text>
-                ))}
-                {mark !== null && (
-                  <g>
-                    <line x1={x(mark)} x2={x(mark)} y1={pad.t - 6} y2={H - pad.b} stroke="var(--ink-2)" />
-                    {indexUsd[mark] !== null && <circle cx={x(mark)} cy={y(indexUsd[mark]!)} r="4" fill="var(--usd)" stroke="var(--panel)" strokeWidth="1.5" />}
-                    {indexBtc[mark] !== null && <circle cx={x(mark)} cy={y(indexBtc[mark]!)} r="4" fill="var(--btc)" stroke="var(--panel)" strokeWidth="1.5" />}
-                  </g>
-                )}
-              </>
-            );
-          }}
-        </Frame>
+                  {mark !== null && <line x1={x(mark)} x2={x(mark)} y1={pad.t - 6} y2={H - pad.b} stroke="var(--ink-2)" />}
+                  {/* The line in focus is joined to its side, so the reading is plain: this point, this amount. */}
+                  {tags
+                    .filter((tag) => tag.key === focus)
+                    .map((tag) => (
+                      <line key={tag.key} x1={x(tag.index)} x2={tag.key === "usd" ? pad.l : W - pad.r} y1={tag.at} y2={tag.at} stroke={tag.fill} strokeDasharray="2 3" />
+                    ))}
+                  {(mark !== null || focus !== null) &&
+                    tags.map((tag) => <circle key={tag.key} cx={x(tag.index)} cy={tag.at} r="4" fill={tag.fill} stroke="var(--panel)" strokeWidth="1.5" style={{ opacity: fade(tag.key) }} />)}
+                  {tags.map((tag) => (
+                    <g key={tag.key} className="cost-tag" style={{ opacity: fade(tag.key), ...ease }}>
+                      <rect x={tag.left} y={tag.at - 8} width={tag.width} height={16} rx={3} fill={tag.fill} />
+                      <text x={tag.left + tag.width / 2} y={tag.at + 3.5} textAnchor="middle" style={{ fill: "var(--panel)", fontWeight: 700 }}>
+                        {tag.text}
+                      </text>
+                    </g>
+                  ))}
+                </>
+              );
+            }}
+          </Frame>
+        </div>
       </Scrub>
       <div className="kv">
         <div>
           <span>{monthYear(inDollars.period)} in dollars</span>
-          <b>{spent(inDollars) ? usd(inDollars.usd) : "Nothing spent"}</b>
-          <small>{change(indexUsd, inDollars) ?? "—"}</small>
+          <b className="num">{spent(inDollars) && indexUsd[months.indexOf(inDollars)] !== null ? signed(indexUsd[months.indexOf(inDollars)]! - 100) : "—"}</b>
+          <small>{spent(inDollars) ? `${usd(inDollars.usd)}, from ${usd(base.usd)}` : "Nothing spent"}</small>
         </div>
         <div>
           <span>{monthYear(inBitcoin.period)} in bitcoin</span>
-          <b className="btc">{priced(inBitcoin) ? btc(inBitcoin.bitcoin) : spent(inBitcoin) ? <span className="tag miss">no price saved</span> : "—"}</b>
-          <small>{change(indexBtc, inBitcoin) ?? (spent(inBitcoin) ? "left out of the bitcoin line" : "—")}</small>
+          <b className="num btc">{priced(inBitcoin) ? signed(indexBtc[months.indexOf(inBitcoin)]! - 100) : spent(inBitcoin) ? <span className="tag miss">no price saved</span> : "—"}</b>
+          <small>{priced(inBitcoin) ? `${btc(inBitcoin.bitcoin)}, from ${btc(base.bitcoin)}` : spent(inBitcoin) ? "left out of the bitcoin line" : "Nothing spent"}</small>
         </div>
       </div>
       <div className="hint">
-        Full months only. Each expense is priced in bitcoin on the day it was paid. It can go the other way; this shows what happened.
-        {high / low >= 2 && " The scale is proportional: +100% and −50% sit the same distance from the start."}
+        Full months only. Dollars read against the left side, bitcoin against the right. Both lines start on the dashed line, at {since}&apos;s cost, and grow or shrink to the same
+        scale, so the gap between them is real. Each expense is priced in bitcoin on the day it was paid. It can go the other way; this shows what happened.
         {partial > 0 && ` ${plural(partial, "month")} left out of the bitcoin line: some expenses have no saved price.`}
       </div>
     </Panel>
