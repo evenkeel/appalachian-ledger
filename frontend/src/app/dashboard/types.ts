@@ -25,7 +25,9 @@ export interface CashCard {
   /** Owed on the card today. */
   owed: string;
   due_day: number | null;
-  /** "full": paid off in full on its due day. "bill": a bill pays it down. null: no due day yet, so it is not drawn. */
+  /** The day of the month the statement closes; null means 21 days before the due day. */
+  statement_day: number | null;
+  /** "full": the statement is paid in full on its due day. "bill": a bill pays it down. null: no due day yet, so it is not drawn. */
   plan: "full" | "bill" | null;
   /** The bill that pays it, when plan is "bill". */
   paid_by: string | null;
@@ -117,7 +119,9 @@ export interface DashboardData {
       limit: string | null;
       utilization: string | null;
       due_day: number | null;
+      statement_day: number | null;
       next_due: string | null;
+      /** What the next due date asks for: the last statement, less what was paid since it closed. */
       due_now: string;
     }[];
     loans: {

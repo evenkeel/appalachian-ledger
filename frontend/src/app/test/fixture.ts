@@ -25,7 +25,7 @@ export const reading: DashboardData = {
     low: { date: "2026-11-28", balance: "2128.04" },
     short: null,
     covered_days: 33,
-    cards: [{ account_id: 10, name: "Ridgeline Visa", owed: "1284.36", due_day: 28, plan: "bill", paid_by: "Ridgeline Visa payment", next_payment: { date: "2026-11-28", amount: "1284.36" }, charges: { count: 0, total: "0.00" } }],
+    cards: [{ account_id: 10, name: "Ridgeline Visa", owed: "1284.36", due_day: 28, statement_day: null, plan: "bill", paid_by: "Ridgeline Visa payment", next_payment: { date: "2026-11-28", amount: "1284.36" }, charges: { count: 0, total: "0.00" } }],
     other_bills: 0,
   },
   bills: {
@@ -68,7 +68,7 @@ export const reading: DashboardData = {
     missing_conversions: 0,
   },
   debt: {
-    cards: [{ account_id: 10, name: "Ridgeline Visa", balance: "1284.36", limit: "6000.00", utilization: "21.4", due_day: 28, next_due: "2026-11-28", due_now: "1284.36" }],
+    cards: [{ account_id: 10, name: "Ridgeline Visa", balance: "1284.36", limit: "6000.00", utilization: "21.4", due_day: 28, statement_day: null, next_due: "2026-11-28", due_now: "1284.36" }],
     loans: [{ account_id: 11, name: "Home mortgage", balance: "209920.00", change: { since: "2026-06-30", amount: "-4080.00" } }],
   },
   budgets: { month_elapsed_percent: "63.3", items: [{ category_id: 2, category: "Groceries", planned_usd: "900.00", spent_usd: "648.20", percent: "72.0" }] },

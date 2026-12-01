@@ -216,13 +216,33 @@ export function CashAheadPanel({
   const notes = cash.cards.flatMap((card) => {
     if (card.plan === "full") {
       const first = cash.events.find((event) => event.kind === "card" && event.account_id === card.account_id);
+      // Bought after the statement closed: on the balance, but due a statement later.
+      const after = cents(card.owed) - (first ? cents(first.owed_now ?? "0") : 0n);
+      const later =
+        after > 0n ? (
+          <>
+            {" "}
+            <span className="num">{usd(fromCents(after))}</span> bought after the statement closed is due {first ? "the month after" : "on a later statement"}.
+          </>
+        ) : null;
       // When the payment is simply today's balance, its label on the chart already says everything.
-      if (!first || !first.charged_count) return [];
+      if (!first?.charged_count && !later) return [];
       return [
         <div key={card.account_id} className="hint">
-          {card.name} is paid in full on {shortDate(first.date)}:{" "}
-          {cents(first.owed_now ?? "0") > 0n && <span className="num">{usd(first.owed_now)} owed today, plus </span>}
-          {plural(first.charged_count, "bill")} charged to it before then.
+          {first?.charged_count ? (
+            <>
+              {card.name}'s statement is paid in full on {shortDate(first.date)}:{" "}
+              {cents(first.owed_now ?? "0") > 0n && <span className="num">{usd(first.owed_now)} already on the card, plus </span>}
+              {plural(first.charged_count, "bill")} charged to it before the statement closes.
+            </>
+          ) : first ? (
+            <>
+              {card.name}'s statement is paid in full on {shortDate(first.date)}: <span className="num">{usd(first.amount)}</span>.
+            </>
+          ) : (
+            <>{card.name} has nothing due in these 30 days.</>
+          )}
+          {later}
         </div>,
       ];
     }

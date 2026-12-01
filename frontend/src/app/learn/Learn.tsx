@@ -356,8 +356,10 @@ export function Learn({ go }: { go: (route: Route) => void }) {
               </p>
               <p>
                 A bill you charge to a card still counts. Nothing leaves checking that day, but the card has to be paid from checking later. The checking
-                forecast pays each card off in full on its due day, as one more step down on the same line, so the dollars it will take never look free. Set
-                a card's due day on Accounts, or right on the forecast when it asks. A card you are paying down with a bill of its own keeps that bill as its
+                forecast pays each card's statement in full on its due day, as one more step down on the same line, so the dollars it will take never look
+                free. Like a real card, a statement holds what was bought up to its closing day; anything bought after waits for the next due date, and a
+                payment made early still counts. Set a card's due day and statement closing day on Accounts. Without a closing day, the forecast takes it
+                as 21 days before the due day. A card you are paying down with a bill of its own keeps that bill as its
                 plan.
               </p>
               <p>

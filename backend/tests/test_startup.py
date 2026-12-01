@@ -62,7 +62,7 @@ def test_direct_api_start_upgrades_an_existing_ledger(owner):
         assert flow["expenses"] == "25.00" and flow["spending"]["fixed"] == "25.00"
     ensure_schema()  # An already upgraded ledger is safe to start again.
     with SessionLocal() as db:
-        assert db.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0017_income_sources"
+        assert db.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0018_card_statement_day"
 
 
 def test_api_does_not_start_workers_if_migration_fails(monkeypatch):
@@ -82,13 +82,14 @@ def _rows(path):
 
 
 def _set_back_to_0016(path):
-    """Put a current ledger back the way 0016 left it: no income-source tables yet."""
+    """Put a current ledger back the way 0016 left it: no income-source tables or statement day yet."""
     for made in app_db._ledgers.values():
         made.dispose()
     with sqlite3.connect(path) as conn:
         for table in ("income_entry_sources", "income_source_names", "income_sources"):
             conn.execute(f"DROP TABLE {table}")
         conn.execute("ALTER TABLE income_schedules DROP COLUMN source_id")
+        conn.execute("ALTER TABLE card_terms DROP COLUMN statement_day")
         conn.execute("UPDATE alembic_version SET version_num='0016_people'")
 
 
@@ -123,7 +124,7 @@ def test_an_upgrade_saves_a_copy_of_every_ledger_first(owner):
     assert "0016_people" in note and "To go back" in note
     # The live ledgers did upgrade, with the money untouched.
     with sqlite3.connect(first) as conn:
-        assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0017_income_sources"
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0018_card_statement_day"
     assert _rows(first)["journal_entries"] == before_first["journal_entries"]
 
 

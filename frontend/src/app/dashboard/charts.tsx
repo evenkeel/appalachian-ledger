@@ -38,7 +38,7 @@ export function Frame({
   );
 }
 
-/** A payment to a credit card: the card paid off in full on its due day, or a bill that pays a card down. */
+/** A payment to a credit card: its statement paid in full on the due day, or a bill that pays a card down. */
 export const isCardPayment = (event: CashEvent) => event.kind === "card" || (event.kind === "bill" && event.account_id != null);
 
 /** Checking forecast: the dollars in checking over the next 30 days, as one line. Bills step it down, each card
@@ -108,10 +108,10 @@ export function CashAheadChart({ data }: { data: DashboardData }) {
           } else if (isCardPayment(event)) {
             const title =
               event.kind === "card"
-                ? `${event.name} paid in full from checking on ${shortDate(event.date)}: ${usd(event.amount)}. That is ${
+                ? `${event.name} statement paid in full from checking on ${shortDate(event.date)}: ${usd(event.amount)}. That is ${
                     coordinate(event.owed_now) > 0
-                      ? `${usd(event.owed_now)} owed today${event.charged_count ? ` plus ${plural(event.charged_count, "bill")} charged before then (${usd(event.charged)})` : ""}`
-                      : `${plural(event.charged_count ?? 0, "bill")} charged since the last payment`
+                      ? `${usd(event.owed_now)} already on the card${event.charged_count ? ` plus ${plural(event.charged_count, "bill")} charged before the statement closes (${usd(event.charged)})` : ""}`
+                      : `${plural(event.charged_count ?? 0, "bill")} charged before the statement closes`
                   }. Checking after: ${usd(event.balance_after)}.`
                 : `${event.name} ${usd(event.amount)}, ${event.overdue ? "overdue" : `due ${shortDate(event.date)}`}. It pays ${cardName(event)} down. Checking after: ${usd(event.balance_after)}.`;
             // The drop itself is drawn heavier, so a card payment reads as one clear step.

@@ -430,6 +430,7 @@ def test_the_existing_ledger_becomes_the_first_persons_with_nothing_lost(owner):
         for table in ("income_entry_sources", "income_source_names", "income_sources"):
             conn.execute(f"DROP TABLE {table}")
         conn.execute("ALTER TABLE income_schedules DROP COLUMN source_id")
+        conn.execute("ALTER TABLE card_terms DROP COLUMN statement_day")
         conn.execute("UPDATE alembic_version SET version_num='0015_income_varies'")
     gone = (
         "sessions",
@@ -452,13 +453,16 @@ def test_the_existing_ledger_becomes_the_first_persons_with_nothing_lost(owner):
     assert [row[:-1] for row in schedules] == before.pop("income_schedules") and all(
         row[-1] is None for row in schedules
     )
+    # So did card terms: the statement day, left for the owner to fill in.
+    terms = after.pop("card_terms")
+    assert [row[:-1] for row in terms] == before.pop("card_terms") and all(row[-1] is None for row in terms)
     assert after == before  # every entry, price, cost record, bill and audit event
     # The settings row is the same but for the password, which moved to the shared file.
     assert [row[:2] + row[3:] for row in users_after] == [row[:2] + row[3:] for row in users_before]
     assert users_after[0][2] == "" and person("owner").password_hash == old_hash
     assert person("owner").ledger == path.name
     kept = path.with_name(path.stem + ".before-people.db")
-    assert all_rows(kept, skip=(*gone, "income_schedules")) == before | {"users": users_before}
+    assert all_rows(kept, skip=(*gone, "income_schedules", "card_terms")) == before | {"users": users_before}
     with sqlite3.connect(path) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert list(conn.execute("PRAGMA foreign_key_check")) == []
@@ -466,7 +470,7 @@ def test_the_existing_ledger_becomes_the_first_persons_with_nothing_lost(owner):
             conn.execute("UPDATE postings SET amount_minor = amount_minor + 1")
 
     ensure_schema()  # starting again changes nothing
-    assert all_rows(path, skip=gone) == after | {"users": users_after, "income_schedules": schedules}
+    assert all_rows(path, skip=gone) == after | {"users": users_after, "income_schedules": schedules, "card_terms": terms}
     with TestClient(app) as restarted:
         assert restarted.get("/api/accounts").status_code == 401  # the old session did not come along
         signed = restarted.post(

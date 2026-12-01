@@ -13,6 +13,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field, field_validator
 from sqlalchemy import func, select
+from sqlalchemy.orm import aliased
 
 from . import accounting as ledger
 from . import recurring
@@ -255,69 +256,105 @@ def card_due_dates(due_day, today, end):
     return days
 
 
-def card_due_now(db, card_id, owed, today, due_day):
-    """What the card's next due date asks for.
+# A due date comes at least 21 days after the statement it asks for (US law). With no
+# statement day saved, the statement is taken to close as late as it could: the safe reading.
+STATEMENT_GAP_DAYS = 21
+# A saved statement day is trusted down to this gap; anything closer is last month's statement.
+SHORTEST_GAP_DAYS = 14
 
-    A payment made since the last due date settles that bill. Whatever was bought after
-    the payment waits for the due date after, as it does on a real statement. With no
-    payment yet, the whole balance is due.
+
+def statement_close(due, statement_day=None):
+    """The day the statement that ``due`` asks for closed.
+
+    Purchases up to the end of that day are on the statement. Later ones wait for the
+    next due date.
     """
-    if not due_day or owed <= 0:
-        return max(owed, 0)
-    upcoming = next_day_of_month(today, due_day)
-    year, month = divmod(upcoming.year * 12 + upcoming.month - 2, 12)
-    previous = day_in_month(year, month + 1, due_day)
+    if not statement_day:
+        return due - timedelta(days=STATEMENT_GAP_DAYS)
+    latest = due - timedelta(days=SHORTEST_GAP_DAYS)
+    close = day_in_month(latest.year, latest.month, statement_day)
+    if close > latest:
+        year, month = divmod(latest.year * 12 + latest.month - 2, 12)
+        close = day_in_month(year, month + 1, statement_day)
+    return close
+
+
+def card_credits(db, card_id, after, through):
+    """Payments and refunds on the card dated after ``after`` through ``through``.
+
+    An entry later reversed is left out. A reversal counts only when it undoes a charge
+    from before ``after``: taking back a newer purchase pays nothing toward the statement.
+    """
+    original = aliased(JournalEntry)
     reversed_ids = select(JournalEntry.reverses_id).where(JournalEntry.reverses_id.is_not(None))
-    paid_on = db.scalar(
-        select(func.max(JournalEntry.date))
-        .join(Posting, Posting.entry_id == JournalEntry.id)
+    total = db.scalar(
+        select(func.sum(Posting.amount_minor))
+        .join(JournalEntry, Posting.entry_id == JournalEntry.id)
+        .outerjoin(original, JournalEntry.reverses_id == original.id)
         .where(
             Posting.account_id == card_id,
             Posting.amount_minor > 0,
-            JournalEntry.kind == "transfer",
             JournalEntry.status == "posted",
-            JournalEntry.reverses_id.is_(None),
             JournalEntry.id.not_in(reversed_ids),
-            JournalEntry.date > str(previous),
-            JournalEntry.date <= str(today),
+            JournalEntry.date > str(after),
+            JournalEntry.date <= str(through),
+            (JournalEntry.kind.in_(("transfer", "income")))
+            | ((JournalEntry.kind == "reversal") & (original.date <= str(after))),
         )
     )
-    if paid_on is None:
-        return owed
-    # Anything bought later the same day is counted as due: the safer reading.
-    return min(owed, max(-ledger.balance(db, card_id, paid_on), 0))
+    return int(total or 0)
 
 
-def card_payments(owed, charges, due_dates, later=0):
-    """Each payment clears the card: what is due now, then every bill charged before that due date.
+def card_payments(db, card_id, owed, today, statement_day, due_dates, charges=()):
+    """What each due date asks for: the statement balance, less what was paid since it closed.
 
-    ``charges`` is (day, amount) for each bill charged to the card. A charge on a due
-    date itself waits for the next payment, and so does ``later``: what was bought
-    after this cycle's payment. Returns (day, amount, charged, count).
+    This is how a card bills. A payment made before the due date settles that statement,
+    and whatever was bought after the statement closed waits for the next one, even
+    though it is already on the balance. ``owed`` is the balance at the end of today.
+    ``charges`` is (day, amount) for each bill that will be charged to the card. Each
+    planned payment is taken as made, so it counts toward the statements after it.
+    Returns (day, amount, charged, count): charged and count are the bills on that statement.
     """
     charges = sorted(charges)
-    payments, carried, index = [], owed, 0
-    for number, due in enumerate(due_dates):
-        if number == 1:
-            carried += later
-        charged, count = 0, 0
-        while index < len(charges) and charges[index][0] < due:
-            charged += charges[index][1]
-            count += 1
-            index += 1
-        carried += charged
-        amount = max(carried, 0)
-        payments.append((due, amount, charged, count))
-        carried -= amount
+    paid, payments, taken = [], [], 0
+    for due in due_dates:
+        close = statement_close(due, statement_day)
+        planned_after = sum(amount for day, amount in paid if close < day < due)
+        if close < today:
+            # Closed already: the statement is on record, and so is what was paid since.
+            statement = -ledger.balance(db, card_id, close)
+            credits = card_credits(db, card_id, close, today) + planned_after
+        else:
+            statement = (
+                owed
+                + sum(amount for day, amount in charges if day <= close)
+                - sum(amount for day, amount in paid if day <= close)
+            )
+            credits = planned_after
+        on_card = owed + sum(amount for day, amount in charges if day <= due) - sum(amount for _, amount in paid)
+        amount = max(min(statement - credits, on_card), 0)
+        new = [value for day, value in charges[taken:] if day <= close]
+        taken += len(new)
+        payments.append((due, amount, min(sum(new), amount), len(new)))
+        paid.append((due, amount))
     return payments
+
+
+def card_due_now(db, card_id, owed, today, terms):
+    """What the card's next due date asks for; 0 once that statement is paid."""
+    if not (terms and terms.due_day) or owed <= 0:
+        return max(owed, 0)
+    due = next_day_of_month(today, terms.due_day)
+    return card_payments(db, card_id, owed, today, terms.statement_day, [due])[0][1]
 
 
 def cash_ahead(db, today):
     """Projected everyday balance: bills paid from it, cards paid off, and planned paychecks.
 
     A bill charged to a credit card does not leave checking on its due date. It is added
-    to the card, and the card is paid off in full from checking on its due day, so the
-    one line shows every dollar checking has to cover. A card that a bill already pays
+    to the card, and each statement is paid in full from checking on its due day, so the
+    one line shows every dollar checking has to cover. A purchase lands on the statement
+    that closes after it, so a card paid before its due date owes nothing more that month. A card that a bill already pays
     down is left to that bill: the bill is the plan, and it is drawn like any other.
     """
     accounts = everyday_accounts(db)
@@ -385,6 +422,7 @@ def cash_ahead(db, today):
             continue
         terms = db.get(CardTerms, card.id)
         due_day = terms.due_day if terms else None
+        statement_day = terms.statement_day if terms else None
         payers = [bill for bill in all_bills if bill.pays_account_id == card.id]
         plan = "bill" if payers else "full" if due_day else None
         charges = [
@@ -393,10 +431,8 @@ def cash_ahead(db, today):
             for due in bill_dates(bill, today, reach)
         ]
         in_view = [amount for day, amount in charges if day <= end]
-        due_now = card_due_now(db, card.id, owed, today, due_day)
-        later = max(owed, 0) - due_now
         dates = card_due_dates(due_day, today, reach) if plan == "full" else []
-        payments = card_payments(due_now if owed > 0 else owed, charges, dates, later)
+        payments = card_payments(db, card.id, owed, today, statement_day, dates, charges)
         if plan == "bill":
             first = min(
                 ((max(due, today), bill.id, bill) for bill in payers for due in bill_dates(bill, today, end)),
@@ -415,7 +451,8 @@ def cash_ahead(db, today):
                 "name": card.name,
                 "owed": original(owed, "USD"),
                 "due_day": due_day,
-                # "full": paid off on its due day. "bill": a bill pays it down. None: no due day yet, so not drawn.
+                "statement_day": statement_day,
+                # "full": the statement is paid in full on its due day. "bill": a bill pays it down. None: no due day yet, so not drawn.
                 "plan": plan,
                 "paid_by": payers[0].description if plan == "bill" else None,
                 "next_payment": next_payment,
@@ -423,7 +460,7 @@ def cash_ahead(db, today):
                 "charges": {"count": len(in_view), "total": original(sum(in_view), "USD")},
             }
         )
-        for number, (day, amount, charged, count) in enumerate(payments):
+        for day, amount, charged, count in payments:
             if amount <= 0:
                 continue
             outflows.append((day, amount))
@@ -440,8 +477,8 @@ def cash_ahead(db, today):
                         "amount": original(amount, "USD"),
                         "balance_after": None,
                         "account_id": card.id,
-                        # What the payment is made of: the part of today's balance it settles and bills charged since.
-                        "owed_now": original(due_now if number == 0 else later if number == 1 else 0, "USD"),
+                        # What the payment is made of: the part of today's balance on the statement, and bills charged to it.
+                        "owed_now": original(amount - charged, "USD"),
                         "charged": original(charged, "USD"),
                         "charged_count": count,
                     },
@@ -826,9 +863,10 @@ def debt(db, today):
                     "limit": None if limit is None else original(limit, acc.currency),
                     "utilization": percent(max(owed, 0), limit) if limit else None,
                     "due_day": due_day,
+                    "statement_day": terms.statement_day if terms else None,
                     "next_due": str(next_day_of_month(today, due_day)) if due_day else None,
-                    # The part of the balance the next due date asks for; 0 once this cycle is paid.
-                    "due_now": original(card_due_now(db, acc.id, owed, today, due_day), acc.currency),
+                    # What the next due date asks for: the last statement, less what was paid since it closed.
+                    "due_now": original(card_due_now(db, acc.id, owed, today, terms), acc.currency),
                 }
             )
             continue
@@ -1023,6 +1061,8 @@ def backup_status(db=Depends(get_db, scope="function")):
 class CardTermsInput(StrictModel):
     credit_limit: str | None = Field(default=None, min_length=1, max_length=40)
     due_day: int | None = Field(default=None, ge=1, le=31)
+    # Left out, the saved day is kept, so a form that only asks for the due day does not erase it.
+    statement_day: int | None = Field(default=None, ge=1, le=31)
 
 
 @router.put("/accounts/{id}/card-terms")
@@ -1040,10 +1080,13 @@ def save_card_terms(id: int, data: CardTermsInput, db=Depends(get_db, scope="fun
         terms = CardTerms(account_id=acc.id)
         db.add(terms)
     terms.credit_limit_minor, terms.due_day = limit, data.due_day
+    if "statement_day" in data.model_fields_set:
+        terms.statement_day = data.statement_day
     result = {
         "account_id": acc.id,
         "credit_limit": None if limit is None else original(limit, acc.currency),
         "due_day": data.due_day,
+        "statement_day": terms.statement_day,
     }
     ledger.audit(db, "card_terms.save", acc.id, result)
     return result

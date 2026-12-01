@@ -291,6 +291,7 @@ function Row({ account, card, open, onDetail, onPay, onChange }: { account: Acco
           {account.kind === "credit_card" &&
             (card?.limit ? ` · ${card.utilization ?? "0"}% of ${usd(card.limit)} used` : " · no limit set")}
           {account.kind === "credit_card" && (card?.due_day ? ` · due on day ${card.due_day}` : " · no due day set")}
+          {account.kind === "credit_card" && card?.due_day && card.statement_day ? `, statement closes on day ${card.statement_day}` : ""}
         </small>
         {use !== null && (
           <div className={`bar${use >= 90 ? " over" : use >= 30 ? " warn" : ""}`} role="img" aria-label={`${card!.utilization}% of the credit limit used`}>
@@ -575,7 +576,12 @@ function ChangeSheet({ account, card, today, onClose, onDone }: { account: Accou
       if (account.kind === "credit_card") {
         const limit = clean(fields.get("credit_limit"));
         const dueDay = String(fields.get("due_day") ?? "");
-        await api(`/accounts/${account.id}/card-terms`, "PUT", { credit_limit: limit || null, due_day: dueDay ? Number(dueDay) : null });
+        const statementDay = String(fields.get("statement_day") ?? "");
+        await api(`/accounts/${account.id}/card-terms`, "PUT", {
+          credit_limit: limit || null,
+          due_day: dueDay ? Number(dueDay) : null,
+          statement_day: statementDay ? Number(statementDay) : null,
+        });
       }
       if (difference !== null)
         await api(`/accounts/${account.id}/adjustments`, "POST", { date: today, amount: difference, description: String(fields.get("reason")).trim() });
@@ -601,6 +607,23 @@ function ChangeSheet({ account, card, today, onClose, onDone }: { account: Accou
                 <span>Payment due day</span>
                 <input name="due_day" className="num" type="number" min={1} max={31} placeholder="1–31" defaultValue={card?.due_day ?? ""} />
               </label>
+              <label className="field">
+                <span>Statement closes on day</span>
+                <input
+                  name="statement_day"
+                  className="num"
+                  type="number"
+                  min={1}
+                  max={31}
+                  placeholder="1–31"
+                  defaultValue={card?.statement_day ?? ""}
+                  aria-describedby={`statement-day-${account.id}`}
+                />
+              </label>
+              <p className="hint" id={`statement-day-${account.id}`} style={{ gridColumn: "1/-1", margin: 0 }}>
+                It is on your card statement as the closing date. Purchases after it are not due until the month after. Left empty, the forecast takes it as
+                21 days before the due day.
+              </p>
             </>
           )}
           {ledgerBalance && (

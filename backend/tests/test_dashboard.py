@@ -10,6 +10,7 @@ from app.dashboard import (
     monthly_minor,
     next_day_of_month,
     paycheck_dates,
+    statement_close,
     stack_history,
 )
 from app.db import SessionLocal
@@ -188,15 +189,16 @@ def test_dollars_in_checking_total_only_everyday_accounts(owner):
     assert reading(date(2026, 3, 11))["checking"]["total"] == "1090.25"
 
 
-def card_terms(client, card, due_day):
-    response = client.put(f"/api/accounts/{card}/card-terms", json={"credit_limit": None, "due_day": due_day})
+def card_terms(client, card, due_day, statement_day=None):
+    body = {"credit_limit": None, "due_day": due_day, "statement_day": statement_day}
+    response = client.put(f"/api/accounts/{card}/card-terms", json=body)
     assert response.status_code == 200, response.text
 
 
 def test_a_card_is_paid_off_in_full_from_checking_on_its_due_day(owner):
     checking = new_account(owner, amount="2000")
     card = new_account(owner, "Visa", amount="300", kind="credit_card")
-    card_terms(owner, card, 25)
+    card_terms(owner, card, 25, statement_day=11)
     savings = new_account(owner, "Savings", amount="900", kind="savings")
     bill(owner, checking, "Rent", "300.00", "2026-03-12")
     bill(owner, card, "Phone", "150.00", "2026-03-11")
@@ -206,6 +208,7 @@ def test_a_card_is_paid_off_in_full_from_checking_on_its_due_day(owner):
     ahead = reading()["cash_ahead"]
     rows = [(e["kind"], e["name"], e["amount"], e["balance_after"]) for e in ahead["events"]]
     # Bills charged to the card never touch the line themselves; the card's payment does.
+    # The statement closes on the 11th, so the phone bill charged that day is on it.
     assert rows == [
         ("bill", "Rent", "300.00", "1700.00"),
         ("paycheck", "Salary", "1000.00", "2700.00"),
@@ -220,6 +223,7 @@ def test_a_card_is_paid_off_in_full_from_checking_on_its_due_day(owner):
             "name": "Visa",
             "owed": "300.00",
             "due_day": 25,
+            "statement_day": 11,
             "plan": "full",
             "paid_by": None,
             "next_payment": {"date": "2026-03-25", "amount": "450.00"},
@@ -234,15 +238,15 @@ def test_a_card_is_paid_off_in_full_from_checking_on_its_due_day(owner):
 def test_a_card_payment_due_before_payday_can_make_checking_short(owner):
     checking = new_account(owner, amount="360.39")
     card = new_account(owner, "Visa", amount="0", kind="credit_card")
-    card_terms(owner, card, 14)
+    card_terms(owner, card, 28, statement_day=13)
     bill(owner, card, "Insurance", "250.00", "2026-03-11")
     bill(owner, card, "Phone", "180.00", "2026-03-13")
-    paycheck(owner, checking, "2000", "2026-03-20")
+    paycheck(owner, checking, "2000", "2026-03-31")
     ahead = reading()["cash_ahead"]
     assert ahead["due_before_paycheck"] == "430.00"
-    assert ahead["short"] == {"date": "2026-03-14", "amount": "69.61"}
-    assert ahead["low"] == {"date": "2026-03-14", "balance": "-69.61"}
-    assert ahead["covered_days"] == 3
+    assert ahead["short"] == {"date": "2026-03-28", "amount": "69.61"}
+    assert ahead["low"] == {"date": "2026-03-28", "balance": "-69.61"}
+    assert ahead["covered_days"] == 17
 
 
 def test_the_low_point_counts_a_card_paid_off_after_payday(owner):
@@ -267,11 +271,11 @@ def test_a_card_due_twice_in_the_window_is_cleared_each_time(owner):
     new_account(owner, amount="5000")
     card = new_account(owner, "Visa", amount="200", kind="credit_card")
     card_terms(owner, card, 10)
-    bill(owner, card, "Phone", "60.00", "2026-04-10")  # charged on the due day itself: waits for the next payment
-    bill(owner, card, "Gym", "30.00", "2026-04-20")
+    bill(owner, card, "Phone", "60.00", "2026-04-10")  # charged on the due day itself: on the next statement
+    bill(owner, card, "Gym", "30.00", "2026-04-20")  # after May's statement closes on April 19: due in June
     ahead = reading(date(2026, 4, 10))["cash_ahead"]
     rows = [(e["date"], e["amount"], e["owed_now"], e["charged"], e["charged_count"]) for e in ahead["events"]]
-    assert rows == [("2026-04-10", "200.00", "200.00", "0.00", 0), ("2026-05-10", "90.00", "0.00", "90.00", 2)]
+    assert rows == [("2026-04-10", "200.00", "200.00", "0.00", 0), ("2026-05-10", "60.00", "0.00", "60.00", 1)]
     assert ahead["cards"][0]["next_payment"] == {"date": "2026-04-10", "amount": "200.00"}
 
 
@@ -298,6 +302,61 @@ def test_a_card_paid_this_cycle_is_not_due_again_for_what_was_bought_after(owner
     owner.delete(f"/api/transactions/{paid['id']}")
     transaction(owner, checking, "transfer", "200", destination_id=card, date="2026-03-04")
     assert due() == ("100.00", [("2026-03-14", "100.00", "100.00")])
+
+
+def test_a_statement_closes_on_its_day_or_21_days_before_the_due_date():
+    # With no statement day saved, it closes as late as the law allows: the safe reading.
+    assert statement_close(date(2026, 12, 9)) == date(2026, 11, 18)
+    # Due at month end, closing at month end, as some cards do.
+    assert statement_close(date(2026, 12, 30), 31) == date(2026, 11, 30)
+    assert statement_close(date(2026, 3, 31), 31) == date(2026, 2, 28)
+    # The close day can fall in the same month as the due date.
+    assert statement_close(date(2026, 3, 28), 3) == date(2026, 3, 3)
+    # A day too close to the due date belongs to the month before.
+    assert statement_close(date(2026, 12, 6), 30) == date(2026, 10, 30)
+    assert statement_close(date(2026, 12, 6), 10) == date(2026, 11, 10)
+
+
+def test_a_card_paid_before_its_due_date_owes_nothing_for_what_was_bought_after_the_statement(owner):
+    checking = new_account(owner, amount="3000")
+    card = new_account(owner, "Prime", amount="0", kind="credit_card")
+    # Statement closes on the 13th, payment due on the 8th of the next month.
+    card_terms(owner, card, 8, statement_day=13)
+    transaction(owner, card, amount="400.00", date="2026-02-10")
+    transaction(owner, card, amount="250.00", date="2026-02-20")  # after February's statement
+    # March 8 asks for the $400 statement. Paid early, on March 1, it is settled.
+    transaction(owner, checking, "transfer", "400", destination_id=card, date="2026-03-01")
+    transaction(owner, card, amount="519.12", date="2026-03-05")  # a new purchase, still before the next close
+    on_the_2nd = reading(date(2026, 3, 2))
+    assert on_the_2nd["debt"]["cards"][0]["balance"] == "250.00"
+    # The $250 bought after the statement closed is on the balance, but not due on March 8.
+    assert on_the_2nd["debt"]["cards"][0]["due_now"] == "0.00"
+    assert on_the_2nd["cash_ahead"]["events"] == []
+    # On the 10th, March's statement has not closed yet: what is on the card by the 13th is due April 8.
+    data = reading()
+    assert data["debt"]["cards"][0]["due_now"] == "769.12"
+    assert [(e["date"], e["amount"]) for e in data["cash_ahead"]["events"]] == [("2026-04-08", "769.12")]
+    # Once it closes, a purchase on the 14th waits for May.
+    transaction(owner, card, amount="30.00", date="2026-03-14")
+    assert reading(date(2026, 3, 14))["debt"]["cards"][0]["due_now"] == "769.12"
+
+
+def test_a_statement_paid_down_after_it_closes_asks_only_for_the_rest(owner):
+    checking = new_account(owner, amount="3000")
+    card = new_account(owner, "Visa", amount="0", kind="credit_card")
+    card_terms(owner, card, 28, statement_day=3)
+    transaction(owner, card, amount="500.00", date="2026-03-02")
+    gone = transaction(owner, card, amount="90.00", date="2026-03-05")
+    transaction(owner, checking, "transfer", "200", destination_id=card, date="2026-03-06")
+    # Taking back a purchase made after the close pays nothing toward the statement.
+    owner.delete(f"/api/transactions/{gone['id']}")
+    card_row = reading()["debt"]["cards"][0]
+    assert card_row["balance"] == "300.00" and card_row["due_now"] == "300.00"
+    # A refund of something on the statement does lower it.
+    refund = transaction(owner, card, "income", "50.00", date="2026-03-07")
+    assert reading()["debt"]["cards"][0]["due_now"] == "250.00"
+    owner.delete(f"/api/transactions/{refund['id']}")
+    assert reading()["debt"]["cards"][0]["due_now"] == "300.00"
 
 
 def test_a_payment_before_the_last_due_date_does_not_settle_this_one(owner):
@@ -330,6 +389,7 @@ def test_a_bill_that_pays_a_card_is_the_plan_for_that_card(owner):
             "name": "Visa",
             "owed": "8000.00",
             "due_day": 25,
+            "statement_day": None,
             "plan": "bill",
             "paid_by": "Visa payment",
             "next_payment": {"date": "2026-03-20", "amount": "300.00"},
@@ -352,6 +412,7 @@ def test_a_card_with_no_due_day_is_listed_but_not_drawn(owner):
             "name": "Visa",
             "owed": "200.00",
             "due_day": None,
+            "statement_day": None,
             "plan": None,
             "paid_by": None,
             "next_payment": None,
@@ -839,6 +900,7 @@ def test_card_terms_validation_and_utilisation(owner):
         "limit": None,
         "utilization": None,
         "due_day": None,
+        "statement_day": None,
         "next_due": None,
         "due_now": "1284.36",
     }
@@ -851,11 +913,23 @@ def test_card_terms_validation_and_utilisation(owner):
         {"credit_limit": "plenty"},
         {"due_day": 0},
         {"due_day": 32},
+        {"statement_day": 0},
+        {"statement_day": 32},
         {"limit": "500"},
     ):
         assert save(card, **body).status_code == 422, body
     saved = save(card, credit_limit="6000", due_day=28)
-    assert saved.status_code == 200 and saved.json() == {"account_id": card, "credit_limit": "6000.00", "due_day": 28}
+    assert saved.status_code == 200 and saved.json() == {
+        "account_id": card,
+        "credit_limit": "6000.00",
+        "due_day": 28,
+        "statement_day": None,
+    }
+    # The statement day is kept when a form leaves it out, and cleared only when sent empty.
+    assert save(card, credit_limit="6000", due_day=28, statement_day=3).json()["statement_day"] == 3
+    assert save(card, credit_limit="6000", due_day=28).json()["statement_day"] == 3
+    assert reading()["debt"]["cards"][0]["statement_day"] == 3
+    assert save(card, credit_limit="6000", due_day=28, statement_day=None).json()["statement_day"] is None
     assert save(spare, credit_limit="1000", due_day=31).status_code == 200
     cards = {row["name"]: row for row in reading()["debt"]["cards"]}
     assert cards["Ridge card"]["limit"] == "6000.00" and cards["Ridge card"]["utilization"] == "21.4"
