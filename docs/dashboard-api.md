@@ -49,7 +49,7 @@ Nothing here creates a posting except the three write actions that say so.
     "short": null,                          // or { "date": first day balance < 0, "amount": deepest gap as positive }
     "covered_days": 33,                     // days of bills and card payments covered with no paycheck; capped at 60
     "cards": [{                             // credit cards with a balance or bills charged to them
-      "account_id": 10, "name": "Ridgeline Visa", "owed": "1084.36", "due_day": 28,
+      "account_id": 10, "name": "Ridgeline Visa", "owed": "1084.36", "due_day": 28, "statement_day": 3,
       "plan": "full",                       // "full": paid off on its due day | "bill": a bill pays it down | null: no due day, not drawn
       "paid_by": null,                      // the bill's name when plan is "bill"
       "next_payment": { "date": "2026-11-28", "amount": "1284.36" },   // or null
@@ -91,7 +91,8 @@ Nothing here creates a posting except the three write actions that say so.
   },
   "debt": {
     "cards": [{ "account_id": 8, "name": "Ridgeline Visa", "balance": "1284.36",
-                "limit": "6000.00", "utilization": "21.4", "due_day": 28, "next_due": "2026-11-28" }],
+                "limit": "6000.00", "utilization": "21.4", "due_day": 28, "statement_day": 3, "next_due": "2026-11-28",
+                "due_now": "1084.36" }],
     "loans": [{ "account_id": 9, "name": "Home mortgage", "balance": "209920.00",
                 "change": { "since": "2026-06-30", "amount": "-4080.00" } }]
   },
@@ -105,12 +106,12 @@ Nothing here creates a posting except the three write actions that say so.
 }
 ```
 
-`limit`, `utilization`, `due_day`, `next_due` are `null` for a card with no saved terms.
+`limit`, `utilization`, `due_day`, `statement_day`, `next_due` are `null` for a card with no saved terms. `due_now` is what the next due date asks for: the last statement's balance, less payments and refunds since it closed (0 once that statement is paid, even with new purchases on the card). With no due day it is the whole balance.
 
 ## Notes on the reading
 
-- The checking line (`balance_after`, `low`, `short`, `due_before_paycheck`, `covered_days`) is every dollar checking has to cover: bills paid from everyday accounts, credit cards paid off in full, and paychecks landing in everyday accounts.
-- A bill charged to a credit card never appears in `events` itself. It is added to the card, and a card with a due day is paid off in full from checking on that day (`kind: "card"`): the balance owed today, plus every bill charged to it before that day. A charge on the due day itself waits for the next payment.
+- The checking line (`balance_after`, `low`, `short`, `due_before_paycheck`, `covered_days`) is every dollar checking has to cover: bills paid from everyday accounts, credit-card statements paid in full, and paychecks landing in everyday accounts.
+- A bill charged to a credit card never appears in `events` itself. It is added to the card, and a card with a due day has each statement paid in full from checking on its due day (`kind: "card"`). A statement holds everything on the card at the end of its closing day (`statement_day`; without one, 21 days before the due day, the latest a statement can close). It asks for that balance less the payments and refunds made after the close, so a card paid early owes nothing more that month, and a purchase after the close waits for the next due date. `owed_now` is the part already on the card today; `charged` and `charged_count` are the bills charged to it before the statement closes.
 - A card that a bill already pays down (`pays_account_id`) is left to that bill: the bill is the owner's plan for the card, so it stays an ordinary `kind: "bill"` event, carrying the card's `account_id`, and the card is not also paid in full. Its `plan` is `"bill"`.
 - A card with neither a due day nor a bill paying it has `plan: null` and is not drawn. The panel asks for its due day.
 - `low` is the lowest point of the whole line, so a card paid off after the next paycheck still lowers "Free after bills".
@@ -155,7 +156,7 @@ The dashboard reading carries six months of the stack. The screens that show the
 | Endpoint | Does |
 | --- | --- |
 | `GET/POST /api/income-schedules`, `PUT/DELETE /api/income-schedules/{id}` | Paycheck schedule. Body: `account_id`, `name`, `amount`, `frequency` (`weekly`, `biweekly`, `semimonthly`, `monthly`), `next_date`, optional `varies` (the amount is a typical one). The account may be checking or cash. Delete archives. |
-| `PUT /api/accounts/{id}/card-terms` | Body: `credit_limit` (string or null), `due_day` (1–31 or null). Credit-card accounts only. |
+| `PUT /api/accounts/{id}/card-terms` | Body: `credit_limit` (string or null), `due_day` (1–31 or null), `statement_day` (1–31 or null; left out, the saved day is kept). Credit-card accounts only. |
 | `PUT /api/recurring-bills/{id}/pays-account` | Body: `account_id` (a liability account) or null. Links a bill to the debt it pays down. |
 | `POST /api/recurring-bills/{id}/destroy` | Archives the bill and stamps `destroyed_on` with today. No posting. Returns `{ "monthly_freed": "22.99" }`. |
 | `POST /api/recurring-bills/{id}/pay-off` | Body: `date`. Bill must have `pays_account_id`. Posts one transfer for the debt's full balance from the bill's paying account to the debt account, then destroys the bill. Refuses (409) if the paying account balance is lower than the debt, or if nothing is owed. Returns `{ "entry_id", "amount", "monthly_freed" }`. |

@@ -177,9 +177,14 @@ describe("accounts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Change Ridgeline Visa" }));
     set("Credit limit", "$6,000");
     set("Payment due day", "28");
+    set("Statement closes on day", "3");
     fireEvent.click(dialog().getByRole("button", { name: "Save" }));
     await waitFor(() => expect(writes()).toHaveLength(2));
-    expect(writes()[1]).toEqual({ path: "/accounts/10/card-terms", method: "PUT", body: { credit_limit: "6000", due_day: 28 } });
+    expect(writes()[1]).toEqual({
+      path: "/accounts/10/card-terms",
+      method: "PUT",
+      body: { credit_limit: "6000", due_day: 28, statement_day: 3 },
+    });
   });
 
   it("adds a bitcoin wallet in whole bitcoin units", async () => {

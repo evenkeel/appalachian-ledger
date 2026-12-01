@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reading } from "../test/fixture";
 import type { CashCard, DashboardData } from "./types";
@@ -19,6 +19,7 @@ const visa: CashCard = {
   name: "Visa",
   owed: "100.00",
   due_day: 25,
+  statement_day: null,
   plan: "full",
   paid_by: null,
   next_payment: { date: "2026-11-25", amount: "280.00" },
@@ -70,7 +71,7 @@ describe("checking forecast with a card paid off in full", () => {
     expect(panel).toHaveTextContent("Bills and card payments are covered for 11 days");
     expect(panel).toHaveTextContent("Due before payday$320.00$280.00 of it to Visa");
     expect(panel).toHaveTextContent("Free after bills$40.39lowest on Nov 25");
-    expect(panel).toHaveTextContent("Visa is paid in full on Nov 25: $100.00 owed today, plus 2 bills charged to it before then.");
+    expect(panel).toHaveTextContent("Visa's statement is paid in full on Nov 25: $100.00 already on the card, plus 2 bills charged to it before the statement closes.");
     expect(panel).toHaveTextContent("1 bill paid from another account, such as savings, is not drawn here.");
   });
 
@@ -84,7 +85,7 @@ describe("checking forecast with a card paid off in full", () => {
     expect(chart.querySelectorAll("rect")).toHaveLength(chart.querySelectorAll("defs rect").length);
     expect([...chart.querySelectorAll("circle > title")].map((title) => title.textContent)).toEqual([
       "Water $40.00, due Nov 22. Checking after: $320.39.",
-      "Visa paid in full from checking on Nov 25: $280.00. That is $100.00 owed today plus 2 bills charged before then ($180.00). Checking after: $40.39.",
+      "Visa statement paid in full from checking on Nov 25: $280.00. That is $100.00 already on the card plus 2 bills charged before the statement closes ($180.00). Checking after: $40.39.",
       "Planned: Salary $3,100.00 on Dec 1. Not recorded yet. Checking after: $3,140.39.",
       "In checking today: $360.39.",
     ]);
@@ -120,6 +121,18 @@ describe("checking forecast with a card paid off in full", () => {
     expect(panel).toHaveTextContent("Expected income, not recorded yet; amounts that vary are estimates");
     const titles = [...within(panel).getByRole("img").querySelectorAll("circle > title")].map((title) => title.textContent);
     expect(titles).toContain("Expected: Tips about $3,100.00 on Dec 1. The amount varies. Not recorded yet. Checking after: $3,140.39.");
+  });
+
+  it("says when what was bought after the statement closed waits for a later due date", () => {
+    // Paid before the due date, then bought a desk: it is on the card but not on this statement.
+    const data = withCard(false);
+    data.cash_ahead.cards = [{ ...visa, owed: "619.12", next_payment: { date: "2026-11-25", amount: "280.00" } }];
+    expect(show(data)).toHaveTextContent("$519.12 bought after the statement closed is due the month after.");
+    cleanup();
+    const nothing = withCard(false);
+    nothing.cash_ahead.events = nothing.cash_ahead.events.filter((event) => event.kind !== "card");
+    nothing.cash_ahead.cards = [{ ...visa, owed: "519.12", next_payment: null }];
+    expect(show(nothing)).toHaveTextContent("Visa has nothing due in these 30 days. $519.12 bought after the statement closed is due on a later statement.");
   });
 
   it("leaves a card to the bill that pays it down, and names that bill on the chart", () => {

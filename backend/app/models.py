@@ -322,13 +322,15 @@ class IncomeSchedule(Base):
 
 
 class CardTerms(Base):
-    """Credit limit and statement due day for a credit-card account."""
+    """Credit limit, payment due day and statement closing day for a credit-card account."""
 
     __tablename__ = "card_terms"
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     # Stored in the linked account's currency.
     credit_limit_minor: Mapped[int | None] = mapped_column(BigInteger)
     due_day: Mapped[int | None] = mapped_column(Integer)
+    # The day of the month the statement closes. Purchases after it wait for the next due date.
+    statement_day: Mapped[int | None] = mapped_column(Integer)
 
 
 class AlertAcknowledgement(Base):
