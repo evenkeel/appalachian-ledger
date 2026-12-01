@@ -470,7 +470,11 @@ def test_the_existing_ledger_becomes_the_first_persons_with_nothing_lost(owner):
             conn.execute("UPDATE postings SET amount_minor = amount_minor + 1")
 
     ensure_schema()  # starting again changes nothing
-    assert all_rows(path, skip=gone) == after | {"users": users_after, "income_schedules": schedules, "card_terms": terms}
+    assert all_rows(path, skip=gone) == after | {
+        "users": users_after,
+        "income_schedules": schedules,
+        "card_terms": terms,
+    }
     with TestClient(app) as restarted:
         assert restarted.get("/api/accounts").status_code == 401  # the old session did not come along
         signed = restarted.post(
