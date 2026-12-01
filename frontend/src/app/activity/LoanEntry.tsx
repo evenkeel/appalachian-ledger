@@ -5,6 +5,7 @@ import { api } from "../../lib/api";
 import type { Account } from "../../lib/types";
 import { shortDate, usd } from "../lib/format";
 import type { SavedBill } from "./BillEntry";
+import { LoanPayoff } from "./LoanPayoff";
 
 export interface Loan {
   account_id: number;
@@ -271,6 +272,7 @@ function sameWords(a: string, b: string) {
 /** Every loan: what is owed, the terms, when it ends, and paying this month's payment. */
 export function LoanList({ loans, today, onTerms, onPaid }: { loans: Loan[]; today: string; onTerms: (id: number) => void; onPaid: (message: string) => void }) {
   const [paying, setPaying] = useState<number | null>(null);
+  const [planning, setPlanning] = useState<number | null>(null);
   if (!loans.length) return <div className="sub">No loans yet. Add one above and it shows here with its payoff date.</div>;
   return (
     <div className="loans">
@@ -328,10 +330,16 @@ export function LoanList({ loans, today, onTerms, onPaid }: { loans: Loan[]; tod
                 Pay
               </button>
             )}
+            {loan.terms && Number(loan.owed) > 0 && (
+              <button className="btn sm" onClick={() => setPlanning(planning === loan.account_id ? null : loan.account_id)} aria-expanded={planning === loan.account_id}>
+                Payoff
+              </button>
+            )}
             <button className="btn sm ghost" onClick={() => onTerms(loan.account_id)}>
               {loan.terms ? "Change terms" : "Add terms"}
             </button>
           </div>
+          {planning === loan.account_id && loan.terms && <LoanPayoff loan={loan} today={today} onPaid={onPaid} />}
           {paying === loan.account_id && loan.bill && (
             <PayLoan
               loan={loan}

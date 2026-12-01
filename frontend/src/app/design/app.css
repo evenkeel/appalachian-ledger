@@ -2116,3 +2116,128 @@ a.btn {
   display: flex;
   align-items: center;
 }
+
+/* Loan payoff: when it ends, what an extra amount each month changes, every payment left. */
+.payoff {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bezel);
+}
+.payoff-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 26px;
+  align-items: flex-start;
+}
+.payoff-extra {
+  width: 150px;
+}
+.payoff-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 26px;
+  flex: 1;
+}
+.payoff-facts > span {
+  display: grid;
+  gap: 2px;
+  font-size: var(--t-body);
+}
+.payoff-facts small {
+  font-size: var(--t-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.payoff-facts em {
+  font-style: normal;
+  font-size: var(--t-small);
+  color: var(--btc);
+}
+.payoff-facts em.payoff-good,
+.payoff-good {
+  color: var(--ok);
+}
+.payoff-never {
+  color: var(--warn);
+}
+.payoff-chart {
+  margin: 0;
+}
+.payoff-chart svg {
+  display: block;
+  width: 100%;
+  height: 110px;
+  background: var(--well);
+  border-radius: 6px;
+}
+.payoff-line {
+  fill: none;
+  stroke: var(--usd);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.payoff-line.base {
+  stroke: var(--ink-3);
+  stroke-dasharray: 5 4;
+}
+.payoff-line.extra {
+  stroke: var(--ok);
+}
+.payoff-chart figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+}
+.payoff-key::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-top: 2px solid var(--ok);
+}
+.payoff-key.base::before {
+  border-top: 2px dashed var(--ink-3);
+}
+.payoff-table-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--t-small);
+}
+.payoff-table {
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+}
+.payoff-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-small);
+}
+.payoff-table th {
+  position: sticky;
+  top: 0;
+  background: var(--panel-2);
+  color: var(--ink-3);
+  font-weight: normal;
+  font-size: var(--t-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: left;
+}
+.payoff-table th,
+.payoff-table td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--hairline);
+}
+.payoff-table .num {
+  text-align: right;
+  font-family: var(--font-num);
+}

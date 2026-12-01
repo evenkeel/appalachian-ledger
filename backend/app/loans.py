@@ -20,7 +20,7 @@ from . import recurring
 from .auth import authenticate
 from .db import get_db
 from .models import Account, BillOccurrence, Category, LoanPayment, LoanTerms, RecurringBill
-from .money import decimal, original, to_minor
+from .money import convert, decimal, original, to_minor
 from .schemas import RecurringBillInput, StrictModel, TransactionInput
 
 router = APIRouter(prefix="/api", dependencies=[Depends(authenticate)])
@@ -49,27 +49,48 @@ def add_months(day, months):
     return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
 
 
-def projection(owed, apr, payment, first_due):
+def schedule(owed, apr, payment, first_due=None, extra=0):
+    """Each month until the loan is paid, if the payment (plus any extra) stays the same.
+
+    Returns the rows and whether the payment never covers the interest. A row is the due
+    date, what is paid, its interest and principal, and the balance left after it.
+    """
+    rows, balance = [], owed
+    start = date.fromisoformat(first_due) if first_due else None
+    for month in range(MAX_MONTHS):
+        if balance <= 0:
+            return rows, False
+        interest = monthly_interest(balance, apr)
+        if payment + extra <= interest:
+            # The payment does not cover the interest, so the balance never falls.
+            return rows, True
+        principal = min(payment + extra - interest, balance)
+        balance -= principal
+        rows.append(
+            {
+                "date": str(add_months(start, month)) if start else None,
+                "paid": interest + principal,
+                "interest": interest,
+                "principal": principal,
+                "balance": balance,
+            }
+        )
+    return rows, balance > 0
+
+
+def projection(owed, apr, payment, first_due, extra=0):
     """Months left, the payoff date and the interest still to pay, if the payment stays the same."""
     if owed <= 0:
         return {"months_left": 0, "payoff_date": None, "interest_left": "0.00", "never": False}
-    balance, interest_total = owed, 0
-    for month in range(1, MAX_MONTHS + 1):
-        interest = monthly_interest(balance, apr)
-        if payment <= interest:
-            # The payment does not cover the interest, so the balance never falls.
-            return {"months_left": None, "payoff_date": None, "interest_left": None, "never": True}
-        interest_total += interest
-        balance -= min(payment - interest, balance)
-        if balance == 0:
-            payoff = add_months(date.fromisoformat(first_due), month - 1) if first_due else None
-            return {
-                "months_left": month,
-                "payoff_date": str(payoff) if payoff else None,
-                "interest_left": original(interest_total, "USD"),
-                "never": False,
-            }
-    return {"months_left": None, "payoff_date": None, "interest_left": None, "never": True}
+    rows, never = schedule(owed, apr, payment, first_due, extra)
+    if never:
+        return {"months_left": None, "payoff_date": None, "interest_left": None, "never": True}
+    return {
+        "months_left": len(rows),
+        "payoff_date": rows[-1]["date"],
+        "interest_left": original(sum(row["interest"] for row in rows), "USD"),
+        "never": False,
+    }
 
 
 def split(db, loan, terms, day, amount, interest=None, escrow=None):
@@ -242,6 +263,7 @@ def loan_dict(db, acc, today):
                 "principal": original(p.principal_minor, "USD"),
                 "interest": original(p.interest_minor, "USD"),
                 "escrow": original(p.escrow_minor, "USD"),
+                "extra": p.due_date is None,
             }
             for p in payments[:12]
         ],
@@ -313,6 +335,8 @@ class LoanPaymentInput(StrictModel):
     # From the lender's statement; left out, they are worked out.
     interest: str | None = Field(default=None, max_length=40)
     escrow: str | None = Field(default=None, max_length=40)
+    # A one-time payment beyond the monthly one: all of it lowers the balance, and the bill stays due.
+    extra: bool = False
 
 
 def cents(value, label):
@@ -425,6 +449,12 @@ def record_payment(id: int, data: LoanPaymentInput, db=Depends(get_db, scope="fu
     if not terms:
         raise ValueError("Add this loan's terms first")
     bill = loan_bill(db, acc.id)
+    if data.extra:
+        source = ledger.account(db, bill.account_id) if bill else None
+        if not source:
+            raise ValueError("This loan has no monthly payment set up, so there is no account to pay from")
+        pay(db, acc, terms, source, data.date, cents(data.amount, "The payment"), bill, None, interest=0, escrow=0)
+        return loan_dict(db, acc, date.today())
     if not bill:
         raise ValueError("This loan has no monthly payment set up")
     overrides = {
@@ -446,3 +476,70 @@ def record_payment(id: int, data: LoanPaymentInput, db=Depends(get_db, scope="fu
     if not bill.archived:
         bill.next_due = recurring.advance(bill)
     return loan_dict(db, acc, date.today())
+
+
+def plan(rows):
+    return [
+        {
+            "date": row["date"],
+            "paid": original(row["paid"], "USD"),
+            "interest": original(row["interest"], "USD"),
+            "principal": original(row["principal"], "USD"),
+            "balance": original(row["balance"], "USD"),
+        }
+        for row in rows
+    ]
+
+
+@router.get("/loans/{id}/payoff")
+def payoff(id: int, extra: str = "0", db=Depends(get_db, scope="function")):
+    """The month-by-month payoff at today's payment, and with an extra amount added each month.
+
+    The extra goes straight to principal, so the gap between the two is interest never paid.
+    Today's bitcoin price turns the totals into bitcoin, the unit the rest of the app counts in.
+    """
+    from .dashboard import price
+
+    acc = loan_account(db, id)
+    terms = db.get(LoanTerms, acc.id)
+    if not terms:
+        raise ValueError("Add this loan's terms first")
+    today = date.today()
+    added = cents(extra or "0", "The extra payment")
+    owed = max(0, -ledger.balance(db, acc.id, today))
+    bill = loan_bill(db, acc.id)
+    first = bill.next_due if bill else str(add_months(today, 1))
+    base_rows, base_never = schedule(owed, terms.apr, terms.payment_minor, first)
+    rows, never = schedule(owed, terms.apr, terms.payment_minor, first, added) if added else (base_rows, base_never)
+    base_interest = sum(row["interest"] for row in base_rows)
+    interest = sum(row["interest"] for row in rows)
+    quote = price(db, today)
+    rate = quote["usd_per_btc"] if quote else None
+
+    def in_bitcoin(amount):
+        return convert(amount, "USD", "BITCOIN", rate) if rate else None
+
+    saved = None if not added or base_never or never else base_interest - interest
+    return {
+        "owed": original(owed, "USD"),
+        "apr": terms.apr,
+        "payment": original(terms.payment_minor, "USD"),
+        "extra": original(added, "USD"),
+        "first_due": first,
+        "base": {
+            **projection(owed, terms.apr, terms.payment_minor, first),
+            "balances": [original(row["balance"], "USD") for row in base_rows],
+        },
+        "with_extra": projection(owed, terms.apr, terms.payment_minor, first, added) if added else None,
+        "months_sooner": None if saved is None else len(base_rows) - len(rows),
+        "interest_saved": None if saved is None else original(saved, "USD"),
+        "schedule": plan(rows),
+        "bitcoin": None
+        if not rate
+        else {
+            "usd_per_btc": rate,
+            "owed": in_bitcoin(owed),
+            "interest_left": None if never else in_bitcoin(interest),
+            "interest_saved": None if saved is None else in_bitcoin(saved),
+        },
+    }

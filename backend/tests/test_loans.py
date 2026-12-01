@@ -108,7 +108,13 @@ def test_a_lenders_statement_figures_win_over_the_worked_out_split(owner):
         json={"date": TODAY, "amount": "400.00", "interest": "48.12", "escrow": "100.00"},
     )
     assert paid.status_code == 200, paid.text
-    assert paid.json()["payments"][0] == {"date": TODAY, "principal": "251.88", "interest": "48.12", "escrow": "100.00"}
+    assert paid.json()["payments"][0] == {
+        "date": TODAY,
+        "principal": "251.88",
+        "interest": "48.12",
+        "escrow": "100.00",
+        "extra": False,
+    }
     assert Decimal(paid.json()["owed"]) == Decimal("9748.12")
 
 
@@ -137,3 +143,71 @@ def test_cards_and_savings_cannot_get_loan_terms(owner):
     assert owner.put(f"/api/loans/{card}", json=loan_terms(checking)).status_code in (400, 422)
     assert owner.put(f"/api/loans/{checking}", json=loan_terms(checking)).status_code in (400, 422)
     assert [loan["name"] for loan in owner.get("/api/loans").json()] == []
+
+
+def test_schedule_rows_add_up_to_what_is_owed_and_end_at_zero():
+    from app.loans import schedule
+
+    rows, never = schedule(100_000, "12", 10_000, "2027-01-31")
+    assert never is False and len(rows) == 11
+    assert sum(row["principal"] for row in rows) == 100_000
+    assert rows[-1]["balance"] == 0
+    assert [row["date"] for row in rows[:3]] == ["2027-01-31", "2027-02-28", "2027-03-31"]
+    assert rows[0]["interest"] == 1000 and rows[0]["paid"] == 10_000
+
+
+def test_payoff_shows_how_much_sooner_and_how_much_interest_an_extra_payment_saves(owner):
+    checking = new_account(owner, amount="5000")
+    loan = post(owner, "/loans", loan_terms(checking, name="Gooding loan", owed="10000"))
+    base = owner.get(f"/api/loans/{loan['account_id']}/payoff").json()
+    assert base["with_extra"] is None and base["months_sooner"] is None
+    assert base["base"]["months_left"] == len(base["schedule"]) == len(base["base"]["balances"])
+    assert base["schedule"][-1]["balance"] == "0.00"
+    more = owner.get(f"/api/loans/{loan['account_id']}/payoff", params={"extra": "100"}).json()
+    assert more["extra"] == "100.00"
+    assert more["with_extra"]["months_left"] < base["base"]["months_left"]
+    assert more["months_sooner"] == base["base"]["months_left"] - more["with_extra"]["months_left"]
+    saved = Decimal(base["base"]["interest_left"]) - Decimal(more["with_extra"]["interest_left"])
+    assert Decimal(more["interest_saved"]) == saved > 0
+    assert more["schedule"][0]["paid"] == "400.00"
+
+
+def test_payoff_never_ends_when_the_payment_does_not_cover_the_interest(owner):
+    checking = new_account(owner, amount="5000")
+    loan = post(owner, "/loans", loan_terms(checking, name="Deep", owed="100000", apr="12", payment="900"))
+    stuck = owner.get(f"/api/loans/{loan['account_id']}/payoff").json()
+    assert stuck["base"]["never"] is True and stuck["interest_saved"] is None
+    fixed = owner.get(f"/api/loans/{loan['account_id']}/payoff", params={"extra": "200"}).json()
+    assert fixed["with_extra"]["never"] is False and fixed["interest_saved"] is None
+
+
+def test_an_extra_payment_is_all_principal_and_leaves_the_bill_due(owner):
+    checking = new_account(owner, amount="5000")
+    loan = post(owner, "/loans", loan_terms(checking, name="Electrical work loan", owed="10000"))
+    paid = owner.post(
+        f"/api/loans/{loan['account_id']}/payments", json={"date": TODAY, "amount": "500.00", "extra": True}
+    )
+    assert paid.status_code == 200, paid.text
+    after = paid.json()
+    assert Decimal(after["owed"]) == Decimal("9500")
+    assert after["payments"][0] == {
+        "date": TODAY,
+        "principal": "500.00",
+        "interest": "0.00",
+        "escrow": "0.00",
+        "extra": True,
+    }
+    assert after["bill"]["next_due"] == loan["bill"]["next_due"]
+    entries = owner.get("/api/transactions").json()
+    assert [(e["kind"], e["amount"]) for e in entries] == [("transfer", "500.00")]
+
+
+def test_payoff_totals_are_shown_in_bitcoin_at_todays_price(owner):
+    checking = new_account(owner, amount="5000")
+    loan = post(owner, "/loans", loan_terms(checking, name="Gooding loan", owed="10000"))
+    assert owner.get(f"/api/loans/{loan['account_id']}/payoff").json()["bitcoin"] is None
+    post(owner, "/rates", {"day": TODAY, "usd_per_btc": "100000"})
+    result = owner.get(f"/api/loans/{loan['account_id']}/payoff", params={"extra": "100"}).json()
+    # $1 is 1,000 bitcoin at $100,000 per BTC.
+    assert result["bitcoin"]["owed"] == "10000000"
+    assert result["bitcoin"]["interest_saved"] == str(int(Decimal(result["interest_saved"]) * 1000))
