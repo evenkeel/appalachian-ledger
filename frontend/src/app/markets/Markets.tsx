@@ -5,7 +5,7 @@ import "react-grid-layout/css/styles.css";
 import { Sheet } from "../dashboard/Sheets";
 import { useSession } from "../lib/session";
 import { BITCOIN, COLUMNS, MAX_PANELS, PRESETS, ROW, SMALLEST, addPanel, changePanel, chart, defaultBoard, followLens, loadBoard, removePanel, saveBoard, symbolsOn, ticks } from "./board";
-import type { Board, BookSpec, ChartSpec, DepthSpec, Instrument, Spec, TicksSpec } from "./board";
+import type { Board, BookSpec, ChartSpec, DepthSpec, Instrument, ListSpec, Spec, TicksSpec } from "./board";
 import { ChartPanel } from "./ChartPanel";
 import { DepthChart } from "./DepthChart";
 import { Menu } from "./Menu";
@@ -103,6 +103,7 @@ export function Markets() {
         current={activeChart?.symbol ?? null}
         onPick={show}
         onChange={(items) => setBoard((before) => changePanel(before, spec.id, { items }))}
+        onRename={(name) => setBoard((before) => changePanel<ListSpec>(before, spec.id, { name: name || undefined }))}
         onRemove={() => remove(spec.id)}
       />
     );

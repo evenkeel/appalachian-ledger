@@ -53,6 +53,8 @@ export interface ChartSpec {
 export interface ListSpec {
   id: string;
   kind: "list";
+  /** The owner's own name for the list; "Watchlist" when none is set. */
+  name?: string;
   items: Instrument[];
 }
 /** Bitcoin's order book: who is waiting to buy and sell, and at what prices. */
@@ -103,6 +105,8 @@ export const COLUMNS = 12;
 export const ROW = 30;
 export const MAX_PANELS = 12;
 export const MAX_LIST = 30;
+export const MAX_LIST_NAME = 40;
+export const LIST_NAME = "Watchlist";
 export const SMALLEST = { chart: { w: 3, h: 7 }, list: { w: 2, h: 5 }, book: { w: 2, h: 8 }, depth: { w: 3, h: 6 }, ticks: { w: 3, h: 7 } };
 const START = { chart: { w: 6, h: 11 }, list: { w: 3, h: 11 }, book: { w: 3, h: 14 }, depth: { w: 6, h: 9 }, ticks: { w: 6, h: 11 } };
 const SYMBOL = /^[A-Z0-9^][A-Z0-9.\-^=]{0,14}$/;
@@ -236,7 +240,8 @@ function panelFrom(raw: unknown): Spec | null {
   if (item.kind === "list") {
     if (!Array.isArray(item.items)) return null;
     const items = item.items.map(instrument).filter((entry): entry is Instrument => entry !== null);
-    return { id: item.id, kind: "list", items: items.slice(0, MAX_LIST) };
+    const name = typeof item.name === "string" ? item.name.trim().slice(0, MAX_LIST_NAME) : "";
+    return { id: item.id, kind: "list", ...(name ? { name } : {}), items: items.slice(0, MAX_LIST) };
   }
   if (item.kind === "book") return { id: item.id, kind: "book", group: typeof item.group === "number" && item.group > 0 && item.group <= 1000000 ? item.group : 1 };
   if (item.kind === "depth") return { id: item.id, kind: "depth", reach: REACHES.includes(item.reach as number) ? (item.reach as number) : 0.01 };
@@ -309,4 +314,13 @@ export function saveBoard(board: Board, storage: Pick<Storage, "setItem"> | unde
   } catch {
     /* Private windows can refuse storage; the board then lasts until the page is closed. */
   }
+}
+
+/** The list with one item taken from `from` and put back at `to`. */
+export function moveItem<T>(items: T[], from: number, to: number): T[] {
+  if (from === to || from < 0 || from >= items.length) return items;
+  const next = [...items];
+  const [moved] = next.splice(from, 1);
+  next.splice(Math.max(0, Math.min(to, next.length)), 0, moved);
+  return next;
 }
