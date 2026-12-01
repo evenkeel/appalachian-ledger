@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BITCOIN, MAX_PANELS, addPanel, boardFrom, chart, defaultBoard, followLens, loadBoard, removePanel, saveBoard, symbolsOn } from "./board";
+import { BITCOIN, MAX_PANELS, addPanel, boardFrom, chart, defaultBoard, followLens, loadBoard, moveItem, removePanel, saveBoard, symbolsOn } from "./board";
 import type { Board } from "./board";
 import { depth, grouped, groupsOf, reaches, resetBook, spread } from "./book";
 import type { Picture } from "./book";
@@ -160,6 +160,15 @@ describe("the board", () => {
     expect(board.layout.map((slot) => slot.i)).toEqual(["p1", "p2", "p3", "p4"]);
     for (let n = 0; n < 20; n++) board = addPanel(board, (id) => chart(id, { symbol: "AAPL", name: "Apple" }));
     expect(board.panels).toHaveLength(MAX_PANELS);
+  });
+
+  it("reads a watchlist's name back, trimmed and capped, and moves items", () => {
+    const back = boardFrom({ panels: [{ id: "p1", kind: "list", name: `  ${"x".repeat(60)}`, items: [] }, { id: "p2", kind: "list", name: 5, items: [] }], layout: [] })!;
+    expect((back.panels[0] as { name?: string }).name).toBe("x".repeat(40));
+    expect(back.panels[1]).not.toHaveProperty("name");
+    expect(moveItem(["a", "b", "c", "d"], 0, 2)).toEqual(["b", "c", "a", "d"]);
+    expect(moveItem(["a", "b", "c", "d"], 3, 0)).toEqual(["d", "a", "b", "c"]);
+    expect(moveItem(["a", "b"], 1, 9)).toEqual(["a", "b"]);
   });
 
   it("reads a saved board back safely and falls back to the starting board", () => {
@@ -457,6 +466,39 @@ describe("markets screen", () => {
     fireEvent.click(within(screen.getByRole("dialog", { name: "Reset the board" })).getByRole("button", { name: "Reset" }));
     expect(await within(screen.getByLabelText("Watchlist")).findByRole("button", { name: /^Gold/ })).toBeInTheDocument();
     await waitFor(() => expect(saved()).toEqual(defaultBoard()));
+  });
+
+  it("renames a watchlist and keeps the name", async () => {
+    render(<Markets />);
+    const list = screen.getByLabelText("Watchlist");
+    fireEvent.click(within(list).getByRole("button", { name: "Watchlist" }));
+    const box = within(list).getByLabelText("Watchlist name");
+    fireEvent.change(box, { target: { value: "  Metals and miners  " } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getByLabelText("Metals and miners")).toBeInTheDocument();
+    await waitFor(() => expect(saved().panels[1]).toMatchObject({ kind: "list", name: "Metals and miners" }));
+
+    // Escape leaves the name as it was; an empty name goes back to "Watchlist".
+    fireEvent.click(screen.getByRole("button", { name: "Metals and miners" }));
+    fireEvent.change(screen.getByLabelText("Watchlist name"), { target: { value: "Something else" } });
+    fireEvent.keyDown(screen.getByLabelText("Watchlist name"), { key: "Escape" });
+    expect(screen.getByLabelText("Metals and miners")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Metals and miners" }));
+    fireEvent.change(screen.getByLabelText("Watchlist name"), { target: { value: " " } });
+    fireEvent.blur(screen.getByLabelText("Watchlist name"));
+    expect(screen.getByLabelText("Watchlist")).toBeInTheDocument();
+  });
+
+  it("moves a watchlist row with the arrow keys on its handle", async () => {
+    render(<Markets />);
+    const list = screen.getByLabelText("Watchlist");
+    const names = () => within(list).getAllByRole("button", { name: /^Move / }).map((button) => button.getAttribute("data-move"));
+    expect(names().slice(0, 3)).toEqual([BITCOIN, "GC=F", "SI=F"]);
+    fireEvent.keyDown(within(list).getByRole("button", { name: /^Move Silver/ }), { key: "ArrowUp" });
+    expect(names().slice(0, 3)).toEqual([BITCOIN, "SI=F", "GC=F"]);
+    fireEvent.keyDown(within(list).getByRole("button", { name: /^Move Bitcoin/ }), { key: "ArrowUp" });
+    expect(names()[0]).toBe(BITCOIN);
+    await waitFor(() => expect((saved().panels[1] as { items: { symbol: string }[] }).items.map((item) => item.symbol).slice(0, 3)).toEqual([BITCOIN, "SI=F", "GC=F"]));
   });
 
   it("fills the screen with one chart and comes back", async () => {

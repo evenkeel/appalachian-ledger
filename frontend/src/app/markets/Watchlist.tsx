@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { BITCOIN, MAX_LIST } from "./board";
+import { useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
+import { BITCOIN, LIST_NAME, MAX_LIST, MAX_LIST_NAME, moveItem } from "./board";
 import type { Instrument, ListSpec } from "./board";
 import { change, digitsFor, price } from "./feed";
 import type { Quote } from "./feed";
@@ -34,6 +35,50 @@ function Figure({ quote, live }: { quote: Quote | undefined; live: boolean }) {
   );
 }
 
+/** The list's name, which turns into a text box when clicked. */
+function ListName({ name, onRename }: { name: string | undefined; onRename: (name: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const done = useRef(false);
+  const finish = (value: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    setEditing(false);
+    if (value !== null) onRename(value.trim().slice(0, MAX_LIST_NAME));
+  };
+  if (!editing)
+    return (
+      <button
+        className="inst-name mk-rename"
+        onClick={() => {
+          done.current = false;
+          setEditing(true);
+        }}
+        title="Rename this watchlist"
+      >
+        {name || LIST_NAME}
+      </button>
+    );
+  return (
+    <input
+      className="mk-name-edit"
+      autoFocus
+      defaultValue={name ?? ""}
+      placeholder={LIST_NAME}
+      maxLength={MAX_LIST_NAME}
+      aria-label="Watchlist name"
+      onFocus={(event) => event.currentTarget.select()}
+      onBlur={(event) => finish(event.currentTarget.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") finish(event.currentTarget.value);
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          finish(null);
+        }
+      }}
+    />
+  );
+}
+
 /** Prices to keep an eye on. Clicking one loads it into the selected chart. */
 export function Watchlist({
   spec,
@@ -41,6 +86,7 @@ export function Watchlist({
   current,
   onPick,
   onChange,
+  onRename,
   onRemove,
 }: {
   spec: ListSpec;
@@ -49,15 +95,49 @@ export function Watchlist({
   current: string | null;
   onPick: (item: Instrument) => void;
   onChange: (items: Instrument[]) => void;
+  onRename: (name: string) => void;
   onRemove: () => void;
 }) {
   const [adding, setAdding] = useState(false);
   const full = spec.items.length >= MAX_LIST;
+  // A row being dragged by its handle: where it started and where it would land now.
+  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const shown = drag ? moveItem(spec.items, drag.from, drag.to) : spec.items;
+
+  const grab = (index: number) => (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDrag({ from: index, to: index });
+  };
+  const slide = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!drag || !list.current) return;
+    // The landing place is how many of the other rows have their middle above the pointer.
+    const others = [...list.current.children].filter((_, at) => at !== drag.to);
+    const to = others.filter((row) => {
+      const box = row.getBoundingClientRect();
+      return box.top + box.height / 2 < event.clientY;
+    }).length;
+    if (to !== drag.to) setDrag({ ...drag, to });
+  };
+  const drop = () => {
+    if (drag && drag.to !== drag.from) onChange(moveItem(spec.items, drag.from, drag.to));
+    setDrag(null);
+  };
+  /** Arrow keys on a handle move its row one place, and the handle keeps focus. */
+  const nudge = (index: number, by: number, symbol: string) => {
+    const to = index + by;
+    if (to < 0 || to >= spec.items.length) return;
+    onChange(moveItem(spec.items, index, to));
+    requestAnimationFrame(() => list.current?.querySelector<HTMLButtonElement>(`[data-move="${CSS.escape(symbol)}"]`)?.focus());
+  };
+
   return (
-    <section className="inst mk-panel" aria-label="Watchlist">
+    <section className="inst mk-panel" aria-label={spec.name || LIST_NAME}>
       <div className="mk-head mk-grip">
         <div className="mk-facts">
-          <span className="inst-name">Watchlist</span>
+          <ListName name={spec.name} onRename={onRename} />
           <span className="inst-plain">click a row to chart it</span>
         </div>
         <div className="mk-tools">
@@ -77,13 +157,33 @@ export function Watchlist({
           </button>
         </div>
       ) : (
-        <ul className="mk-list">
-          {spec.items.map((item) => {
+        <ul className={`mk-list${drag ? " mk-sorting" : ""}`} ref={list}>
+          {shown.map((item, index) => {
             const quote = quotes[item.symbol];
             const moved = change(quote?.price, quote?.previous);
             const tone = moved ? (moved.up ? "mk-up" : "mk-down") : "";
             return (
-              <li key={item.symbol} className={item.symbol === current ? "sel" : undefined}>
+              <li key={item.symbol} className={[item.symbol === current ? "sel" : "", drag?.to === index ? "mk-lifted" : ""].filter(Boolean).join(" ") || undefined}>
+                <button
+                  className="mk-move"
+                  data-move={item.symbol}
+                  onPointerDown={grab(index)}
+                  onPointerMove={slide}
+                  onPointerUp={drop}
+                  onPointerCancel={() => setDrag(null)}
+                  onKeyDown={(event) => {
+                    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                      event.preventDefault();
+                      nudge(index, event.key === "ArrowUp" ? -1 : 1, item.symbol);
+                    }
+                  }}
+                  title="Drag to reorder"
+                  aria-label={`Move ${item.name}: drag, or use the up and down arrow keys`}
+                >
+                  <svg viewBox="0 0 8 14" aria-hidden="true">
+                    {[2, 7, 12].flatMap((y) => [1.5, 6.5].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.2" />))}
+                  </svg>
+                </button>
                 <button className="mk-row" onClick={() => onPick(item)} title={quote?.error ?? `Chart ${item.name}`}>
                   <span className="mk-who">
                     <b>{item.name}</b>
