@@ -49,6 +49,9 @@ def test_anything_but_a_release_tag_is_refused_and_changes_nothing(checkout):
 
 
 def test_signed_update_files_need_the_real_public_key(checkout):
+    data = conf(checkout)
+    data["plugins"]["updater"]["pubkey"] = "REPLACE_WITH_THE_PUBLIC_KEY_FROM_tauri_signer_generate"
+    (checkout / "desktop/src-tauri/tauri.conf.json").write_text(json.dumps(data))
     refused = stamp(checkout, "v0.1.0-beta.4", "--updater-artifacts")
     assert refused.returncode != 0 and "placeholder" in refused.stderr
     assert conf(checkout)["bundle"]["createUpdaterArtifacts"] is False
@@ -59,6 +62,11 @@ def test_signed_update_files_need_the_real_public_key(checkout):
     done = stamp(checkout, "v0.1.0-beta.4", "--updater-artifacts")
     assert done.returncode == 0, done.stderr
     assert conf(checkout)["bundle"]["createUpdaterArtifacts"] is True
+
+
+def test_the_app_carries_the_real_update_key():
+    pubkey = json.loads((ROOT / "desktop/src-tauri/tauri.conf.json").read_text())["plugins"]["updater"]["pubkey"]
+    assert "REPLACE_WITH" not in pubkey and len(pubkey) > 40
 
 
 def test_the_app_looks_for_updates_only_in_this_repos_feed():
