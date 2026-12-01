@@ -11,15 +11,54 @@ const accounts = [
   { id: 5, name: "Cold storage", kind: "bitcoin_wallet", role: "asset", currency: "BITCOIN", archived: false },
   { id: 6, name: "Old account", kind: "checking", role: "asset", currency: "USD", archived: true },
 ];
+const bills = [
+  { id: 9, account_id: 3, category_id: 2, description: "Rent", amount: "1400.00", frequency: "monthly", next_due: "2026-12-05", account: "Everyday checking", category: "Groceries", currency: "USD", pays_account_id: null },
+];
+const loans = [
+  {
+    account_id: 31,
+    name: "Gooding loan",
+    kind: "loan",
+    currency: "USD",
+    owed: "8000.00",
+    terms: null,
+    bill: null,
+    projection: null,
+    next_split: null,
+    paid_interest: "0.00",
+    paid_principal: "0.00",
+    payments: [],
+  },
+  {
+    account_id: 32,
+    name: "Electrical work loan",
+    kind: "loan",
+    currency: "USD",
+    owed: "4000.00",
+    terms: { loan_kind: "personal", apr: "9", payment: "275.00", escrow: "0.00", original_amount: null, start_date: null, term_months: null },
+    bill: { id: 12, description: "Electrical work loan payment", amount: "275.00", next_due: "2026-12-10", account_id: 3, account: "Everyday checking" },
+    projection: { months_left: 16, payoff_date: "2028-03-10", interest_left: "246.10", never: false },
+    next_split: { interest: "30.00", principal: "245.00", escrow: "0.00" },
+    paid_interest: "0.00",
+    paid_principal: "0.00",
+    payments: [],
+  },
+];
 let preferences: { payee_rules?: { match: string; category_id: number; account_id: number | null }[]; category_payment_defaults?: Record<string, number> } = {};
 vi.mock("../../lib/api", () => ({
   api: vi.fn(async (path: string, method = "GET", body?: unknown) => {
     calls.push({ path, method, body });
     if (path === "/transactions" && method === "GET") return transactions;
-    if (path === "/accounts") return accounts;
+    if (path === "/accounts" && method === "GET") return accounts;
     if (path === "/categories") return categories;
     if (path === "/settings") return { preferences };
     if (path === "/settings/payee-rules") return { ok: true };
+    if (path === "/recurring-bills" && method === "GET") return bills;
+    if (path === "/loans" && method === "GET") return loans;
+    if (path.startsWith("/loans/") && path.includes("/split")) return { owed: "8000.00", principal: "230.00", interest: "45.00", escrow: "0.00" };
+    if (path.startsWith("/loans")) return { ...loans[0], account_id: 31 };
+    if (path === "/accounts" && method === "POST") return { id: 42 };
+    if (path === "/recurring-bills" && method === "POST") return { id: 77 };
     return { ...transactions[0], ...(body as object), description: (body as { description?: string })?.description ?? "x", purchase_cost: null };
   }),
 }));
@@ -28,7 +67,7 @@ import { Activity } from "./Activity";
 
 const show = async () => {
   render(<Activity />);
-  await screen.findByText("7 in the ledger");
+  await screen.findByText("7 of 7 in the ledger");
 };
 const form = () => screen.getByLabelText("New entry");
 const set = (label: string | RegExp, value: string) => fireEvent.change(within(form()).getByLabelText(label), { target: { value } });
@@ -69,10 +108,104 @@ describe("transactions", () => {
     expect(writes()[0].body).not.toHaveProperty("category_id");
   });
 
-  it("lists the kinds with Bitcoin buy second", async () => {
+  it("lists the kinds with Bitcoin buy second, then Bills and Loans", async () => {
     await show();
     const kinds = within(screen.getByRole("group", { name: "Kind of entry" })).getAllByRole("button");
-    expect(kinds.map((button) => button.textContent)).toEqual(["Expense", "Bitcoin buy", "Income", "Transfer", "Bitcoin sale"]);
+    expect(kinds.map((button) => button.textContent)).toEqual(["Expense", "Bitcoin buy", "Bills", "Loans", "Income", "Transfer", "Bitcoin sale"]);
+  });
+
+  it("shows only the open tab's entries until asked for all of them", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Bitcoin buy" }));
+    expect(screen.getByText("0 of 7 in the ledger")).toBeInTheDocument();
+    expect(screen.getByText("No bitcoin buys yet.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "All entries" }));
+    expect(screen.getByText("7 of 7 in the ledger")).toBeInTheDocument();
+    // Another tab goes back to showing only its own kind.
+    fireEvent.click(screen.getByRole("button", { name: "Income" }));
+    expect(screen.getByText("0 of 7 in the ledger")).toBeInTheDocument();
+  });
+
+  it("adds a recurring bill from the entry form and lists the bills below", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Bills" }));
+    expect(screen.getByText("1 set up")).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "Rent" })).toBeInTheDocument();
+    set("Name", "Electric");
+    set(/^Amount/, "95");
+    set("Next due", "2026-12-20");
+    fireEvent.click(within(form()).getByRole("button", { name: /^Add bill/ }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({
+      path: "/recurring-bills",
+      method: "POST",
+      body: { transaction: { kind: "expense", date: "2026-12-20", account_id: 3, category_id: 2, amount: "95", description: "Electric", notes: "" }, frequency: "monthly", record_now: false },
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("Added Electric");
+  });
+
+  it("puts terms on a loan already kept, starting with the one missing them", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Loans" }));
+    expect(screen.getByText("$12,000.00 owed")).toBeInTheDocument();
+    expect(screen.getByText(/No terms yet/)).toBeInTheDocument();
+    expect(within(form()).getByLabelText("Which loan")).toHaveValue("31");
+    set("Interest rate (APR %)", "6.5");
+    set("Borrowed at the start", "12,000");
+    set("Term (months)", "60");
+    // The terms work out a payment to the cent; using it fills the payment.
+    fireEvent.click(within(form()).getByRole("button", { name: /work out to \$234\.79 a month/ }));
+    expect(within(form()).getByLabelText("Monthly payment")).toHaveValue("234.79");
+    set("Next due", "2026-12-15");
+    fireEvent.click(within(form()).getByRole("button", { name: /^Add terms/ }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({
+      path: "/loans/31",
+      method: "PUT",
+      body: {
+        loan_kind: "other",
+        apr: "6.5",
+        payment: "234.79",
+        escrow: "0",
+        original_amount: "12000",
+        start_date: null,
+        term_months: 60,
+        paid_from: 3,
+        next_due: "2026-12-15",
+        bill_id: null,
+      },
+    });
+  });
+
+  it("pays a loan with the split worked out, and takes the statement's interest when typed", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Loans" }));
+    expect(screen.getByText(/Mar 2028/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+    const paying = screen.getByRole("form", { name: "Pay Electrical work loan" });
+    await waitFor(() => expect(within(paying).getByLabelText("Interest")).toHaveValue("45.00"));
+    fireEvent.change(within(paying).getByLabelText("Interest"), { target: { value: "31.20" } });
+    expect(paying).toHaveTextContent("$243.80");
+    fireEvent.click(within(paying).getByRole("button", { name: "Record payment" }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({ path: "/loans/32/payments", method: "POST", body: { date: expect.any(String), amount: "275.00", interest: "31.20", escrow: "0.00" } });
+  });
+
+  it("suggests past payees only while typing, and closes the list on a pick or Escape", async () => {
+    await show();
+    const payee = within(form()).getByLabelText("Payee or note");
+    payee.focus();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.change(payee, { target: { value: "din" } });
+    const list = screen.getByRole("listbox");
+    expect(within(list).getAllByRole("option").map((option) => option.textContent).sort()).toEqual(["Dining 11", "Dining 20"]);
+    fireEvent.keyDown(payee, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.change(payee, { target: { value: "dini" } });
+    fireEvent.mouseDown(within(screen.getByRole("listbox")).getAllByRole("option")[0]);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(payee).toHaveValue("Dining 20");
+    expect(within(form()).getByLabelText("Category")).toHaveValue("3");
   });
 
   it("on a transfer into a bitcoin wallet, offers only bitcoin accounts to send from", async () => {
@@ -149,7 +282,7 @@ describe("transactions", () => {
   it("searches, and moves and corrects with the keyboard", async () => {
     await show();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "dining" } });
-    expect(screen.getByText("2 of 7")).toBeInTheDocument();
+    expect(screen.getByText("2 of 7 in the ledger")).toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: "j" });
     fireEvent.keyDown(document.body, { key: "e" });
     expect(screen.getByLabelText("Correct entry")).toHaveTextContent("replaces “Dining 20”");

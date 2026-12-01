@@ -42,7 +42,17 @@ def bill_dict(db, bill):
     category = db.get(Category, bill.category_id)
     return {
         key: getattr(bill, key)
-        for key in ("id", "account_id", "category_id", "description", "notes", "amount", "frequency", "next_due")
+        for key in (
+            "id",
+            "account_id",
+            "category_id",
+            "description",
+            "notes",
+            "amount",
+            "frequency",
+            "next_due",
+            "pays_account_id",
+        )
     } | {
         "account": account.name,
         "category": category.name,
@@ -113,6 +123,20 @@ def record(db, bill, data):
         raise ValueError("Record payments on today or an earlier date")
     account = ledger.account(db, bill.account_id)
     actual_minor = to_minor(data.amount, account.currency)
+    from . import loans
+
+    loan = loans.terms_for_bill(db, bill)
+    if loan:
+        # A loan payment is split into principal, interest and escrow, never one expense.
+        due = bill.next_due
+        entry = loans.pay(db, *loan, account, data.date, actual_minor, bill, due)
+        db.add(BillOccurrence(bill_id=bill.id, due_date=due, entry_id=entry.id))
+        if not bill.archived:
+            next_due = advance(bill)
+            bill.archived = next_due is None
+            bill.next_due = next_due or bill.next_due
+        ledger.audit(db, "recurring_bill.record", bill.id, {"entry_id": entry.id, "due_date": due, "loan": True})
+        return {"entry_id": entry.id, "already_recorded": False, "matched_existing": False}
     used = set(db.scalars(select(BillOccurrence.entry_id)))
     matches = [
         entry
