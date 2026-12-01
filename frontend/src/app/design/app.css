@@ -1487,6 +1487,55 @@ a.btn {
   color: var(--ink);
   box-shadow: inset 0 -2px 0 var(--btc);
 }
+.seg-sm button {
+  min-height: 26px;
+  padding: 2px 10px;
+  font-size: var(--t-micro);
+}
+.inst-h .seg-sm {
+  margin-left: auto;
+}
+.inst-h .seg-sm + .field {
+  margin-left: 0;
+}
+
+/* Past payees, suggested only while typing. */
+.field .suggest {
+  position: relative;
+  display: block;
+  font-size: var(--t-small);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--ink);
+}
+.suggest-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--panel-2);
+  border: 1px solid var(--bezel);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+.suggest-list li {
+  padding: 5px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.suggest-list li:hover,
+.suggest-list li[aria-selected="true"] {
+  background: var(--panel);
+}
+
 /* Entry form: fields flow to fit however many the kind of entry needs. */
 .entry {
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -2011,4 +2060,59 @@ a.btn {
   .rows .rows-extra {
     grid-column: 1 / -1;
   }
+}
+
+/* Loans on the Transactions page: one card each, with its terms and when it ends. */
+.loans {
+  display: grid;
+  gap: 10px;
+}
+.loan {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--bezel);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.loan-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.loan-name {
+  display: inline-flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.loan-owed {
+  font-size: var(--t-label);
+}
+.loan-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.loan-facts small {
+  display: block;
+  font-size: var(--t-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.loan-acts {
+  display: flex;
+  gap: 8px;
+}
+.loan-pay {
+  padding-top: 8px;
+  border-top: 1px solid var(--bezel);
+}
+.loan-principal {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
 }

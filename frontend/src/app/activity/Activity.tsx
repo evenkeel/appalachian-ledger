@@ -9,15 +9,31 @@ import type { PayeeRule, Preferences } from "../../lib/types";
 import type { Account, Category, Transaction } from "../../lib/types";
 import { btc, usd } from "../lib/format";
 import { EntryTable } from "./EntryTable";
+import { PayeeInput } from "./PayeeInput";
+import { BillEntry, BillList } from "./BillEntry";
+import type { SavedBill } from "./BillEntry";
+import { LoanEntry, LoanList } from "./LoanEntry";
+import type { Loan } from "./LoanEntry";
+import type { Route } from "../lib/router";
 
-type Kind = "expense" | "income" | "transfer" | "stack" | "sell";
-const KINDS: { kind: Kind; label: string }[] = [
-  { kind: "expense", label: "Expense" },
-  { kind: "stack", label: "Bitcoin buy" },
-  { kind: "income", label: "Income" },
-  { kind: "transfer", label: "Transfer" },
-  { kind: "sell", label: "Bitcoin sale" },
+type Kind = "expense" | "bill" | "loan" | "income" | "transfer" | "stack" | "sell";
+/** The everyday kinds first, with buying bitcoin right after spending; the rarer ones last. */
+const KINDS: { kind: Kind; label: string; plural: string }[] = [
+  { kind: "expense", label: "Expense", plural: "expenses" },
+  { kind: "stack", label: "Bitcoin buy", plural: "bitcoin buys" },
+  { kind: "bill", label: "Bills", plural: "bills" },
+  { kind: "loan", label: "Loans", plural: "loans" },
+  { kind: "income", label: "Income", plural: "income" },
+  { kind: "transfer", label: "Transfer", plural: "transfers" },
+  { kind: "sell", label: "Bitcoin sale", plural: "bitcoin sales" },
 ];
+/** Which tab an entry belongs to. A buy and a sale are transfers between dollars and bitcoin. */
+export function kindOf(row: Transaction): Kind {
+  if (row.kind !== "transfer") return row.kind as Kind;
+  if (row.currency === "USD" && row.destination_currency === "BITCOIN") return "stack";
+  if (row.currency === "BITCOIN" && row.destination_currency === "USD") return "sell";
+  return "transfer";
+}
 /** A buy, a sale and a transfer are all moves between two of your own accounts. */
 const isMove = (kind: Kind) => kind === "stack" || kind === "sell" || kind === "transfer";
 const clean = (value: FormDataEntryValue | null) =>
@@ -28,13 +44,19 @@ const today = () => {
 };
 
 /** Every entry, newest first, with fast keyboard entry. Corrections never edit history. */
-export function Activity({ onChanged }: { onChanged?: () => void }) {
+export function Activity({ onChanged, go }: { onChanged?: () => void; go?: (route: Route) => void }) {
   const [rows, setRows] = useState<Transaction[] | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [kind, setKind] = useState<Kind>("expense");
+  // The list below shows only the open tab's entries unless asked for all of them.
+  const [everything, setEverything] = useState(false);
+  const [bills, setBills] = useState<SavedBill[]>([]);
+  const [loans, setLoans] = useState<Loan[]>([]);
+  // The loan the Loans form is on: picked from the list, or null for the first one still missing terms.
+  const [loanTarget, setLoanTarget] = useState<number | "new" | null>(null);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [query, setQuery] = useState("");
@@ -57,13 +79,18 @@ export function Activity({ onChanged }: { onChanged?: () => void }) {
 
   const load = useCallback(async () => {
     try {
-      const [list, accountList, categoryList, settings] = await Promise.all([
+      const [list, accountList, categoryList, settings, billList, loanList] = await Promise.all([
         api<Transaction[]>("/transactions"),
         api<Account[]>("/accounts"),
         api<Category[]>("/categories"),
         // Rules are a convenience; the form works without them.
         api<{ preferences: Partial<Preferences> }>("/settings").catch(() => null),
+        // The bill list is shown on its own tab; the rest of the page works without it.
+        api<SavedBill[]>("/recurring-bills").catch(() => [] as SavedBill[]),
+        api<Loan[]>("/loans").catch(() => [] as Loan[]),
       ]);
+      setBills(billList);
+      setLoans(loanList);
       setRules(settings?.preferences?.payee_rules ?? []);
       setUsual(settings?.preferences?.category_payment_defaults ?? {});
       setRows(list);
@@ -84,7 +111,7 @@ export function Activity({ onChanged }: { onChanged?: () => void }) {
     to,
     source: sourceAccount,
     target: targetAccount,
-  } = accountChoices(kind, accounts, { from: source, to: target }, anchor, editing ? [editing.account_id, ...(editing.destination_id ? [editing.destination_id] : [])] : []);
+  } = accountChoices(kind === "bill" || kind === "loan" ? "expense" : kind, accounts, { from: source, to: target }, anchor, editing ? [editing.account_id, ...(editing.destination_id ? [editing.destination_id] : [])] : []);
   const crossCurrency =
     isMove(kind) &&
     sourceAccount &&
@@ -113,9 +140,11 @@ export function Activity({ onChanged }: { onChanged?: () => void }) {
     if (known && amount.current && !amount.current.value.trim()) amount.current.value = known.amount;
   }
 
+  // Bills and loans are set up here, and the list below shows them rather than entries.
+  const planning = kind === "bill" || kind === "loan";
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const list = rows ?? [];
+    const list = everything ? rows ?? [] : planning ? [] : (rows ?? []).filter((row) => kindOf(row) === kind);
     return needle
       ? list.filter((row) =>
           `${row.description} ${row.category} ${row.account} ${row.destination_account ?? ""} ${row.amount}`
@@ -123,19 +152,11 @@ export function Activity({ onChanged }: { onChanged?: () => void }) {
             .includes(needle),
         )
       : list;
-  }, [rows, query]);
+  }, [rows, query, kind, everything, planning]);
 
   function begin(row: Transaction) {
     setEditing(row);
-    setKind(
-      row.kind === "transfer"
-        ? row.currency === "USD" && row.destination_currency === "BITCOIN"
-          ? "stack"
-          : row.currency === "BITCOIN" && row.destination_currency === "USD"
-            ? "sell"
-            : "transfer"
-        : (row.kind as Kind),
-    );
+    setKind(kindOf(row));
     setSource(String(row.account_id));
     setTarget(row.destination_id ? String(row.destination_id) : "");
     setCategoryId(row.category_id ? String(row.category_id) : "");
@@ -155,6 +176,12 @@ export function Activity({ onChanged }: { onChanged?: () => void }) {
     if (!keepKind) setKind("expense");
     setFormKey((n) => n + 1);
     setTimeout(() => description.current?.focus(), 0);
+  }
+
+  function saved(message: string) {
+    setNotice(message);
+    void load();
+    onChanged?.();
   }
 
   const fromLabel = kind === "income" ? "Into" : kind === "expense" ? "Paid from" : "From";
@@ -277,6 +304,7 @@ export function Activity({ onChanged }: { onChanged?: () => void }) {
   }, [shown, selected, editing, removing]);
 
   const picked = shown.find((row) => row.id === selected);
+  const tab = KINDS.find((item) => item.kind === kind)!;
   const amountLabel =
     kind === "stack"
       ? "Dollars paid"
@@ -306,28 +334,33 @@ export function Activity({ onChanged }: { onChanged?: () => void }) {
               : "type, Tab, Enter; stays open for the next one"}
           </span>
         </div>
-        <div
-          className="seg"
-          role="group"
-          aria-label="Kind of entry"
-          style={{ alignSelf: "start" }}
-        >
-          {KINDS.map((item) => (
-            <button
-              key={item.kind}
-              type="button"
-              aria-pressed={kind === item.kind}
-              onClick={() => {
-                setKind(item.kind);
-                setAnchor(null);
-                setCategoryId("");
-                byHand.current.category = false;
-              }}
-            >
-              {item.label}
-            </button>
-          ))}
+        <div className="seg" role="group" aria-label="Kind of entry" style={{ alignSelf: "start" }}>
+              {KINDS.map((item) => (
+                <button
+                  key={item.kind}
+                  type="button"
+                  aria-pressed={kind === item.kind}
+                  disabled={Boolean(editing) && (item.kind === "bill" || item.kind === "loan")}
+                  onClick={() => {
+                    setKind(item.kind);
+                    setAnchor(null);
+                    setCategoryId("");
+                    setEverything(false);
+                    setSelected(null);
+                    setNotice("");
+                    setError("");
+                    byHand.current.category = false;
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
         </div>
+        {kind === "bill" ? (
+          <BillEntry accounts={accounts} categories={categories} today={today()} onSaved={saved} />
+        ) : kind === "loan" ? (
+          <LoanEntry accounts={accounts} loans={loans} bills={bills} today={today()} target={loanTarget} onTarget={setLoanTarget} onSaved={saved} />
+        ) : (
         <form key={formKey} className="entry" onSubmit={save}>
           <label className="field">
             <span>Date</span>
@@ -347,24 +380,17 @@ export function Activity({ onChanged }: { onChanged?: () => void }) {
                   ? "Payee or note"
                   : "Note"}
             </span>
-            <input
+            <PayeeInput
               ref={description}
               name="description"
               defaultValue={editing?.description ?? ""}
               required={kind !== "stack" && kind !== "sell"}
               maxLength={500}
               placeholder={kind === "stack" ? "Bitcoin buy" : kind === "sell" ? "Bitcoin sale" : undefined}
-              list={learning ? "known-payees" : undefined}
-              onChange={(event) => describe(event.target.value)}
+              suggestions={learning ? memory.map((payee) => payee.description) : []}
+              onText={describe}
               autoFocus
             />
-            {learning && (
-              <datalist id="known-payees">
-                {memory.slice(0, 40).map((payee) => (
-                  <option key={payee.description} value={payee.description} />
-                ))}
-              </datalist>
-            )}
           </label>
           {kind === "expense" || kind === "income" ? (
             <>
@@ -493,6 +519,7 @@ export function Activity({ onChanged }: { onChanged?: () => void }) {
             )}
           </span>
         </form>
+        )}
         {kind === "transfer" && (
           <div className="hint">
             Each list shows only accounts that fit the other. Dollars move between dollar accounts and bitcoin between bitcoin accounts; buying and selling bitcoin each have their own kind.
@@ -519,22 +546,32 @@ export function Activity({ onChanged }: { onChanged?: () => void }) {
             {notice}
           </p>
         )}
-        <div className="hint">
+        {!planning && <div className="hint">
           <kbd>N</kbd> new &nbsp;<kbd>/</kbd> search &nbsp;<kbd>J</kbd>/
           <kbd>K</kbd> move &nbsp;<kbd>E</kbd> correct the selected entry
-        </div>
+        </div>}
       </section>
       <section className="inst" aria-label="Entries">
         <div className="inst-h">
-          <span className="inst-name">Entries</span>
+          <span className="inst-name">{everything ? "Entries" : kind === "bill" ? "Your bills" : kind === "loan" ? "Your loans" : tab.label === "Income" ? "Income" : `${tab.plural[0].toUpperCase()}${tab.plural.slice(1)}`}</span>
           <span className="inst-plain">
             {rows === null
               ? "loading"
-              : query
-                ? `${shown.length} of ${rows.length}`
-                : `${rows.length} in the ledger`}
+              : !everything && kind === "bill"
+                ? `${bills.length} set up`
+                : !everything && kind === "loan"
+                  ? `${usd(loans.reduce((sum, loan) => sum + Number(loan.owed), 0).toFixed(2))} owed`
+                : `${shown.length} of ${rows.length} in the ledger`}
           </span>
-          <label className="field" style={{ width: 220 }}>
+          <span className="seg seg-sm" role="group" aria-label="Which entries to show">
+            <button type="button" aria-pressed={!everything} onClick={() => setEverything(false)}>
+              Only {tab.plural}
+            </button>
+            <button type="button" aria-pressed={everything} onClick={() => setEverything(true)}>
+              All entries
+            </button>
+          </span>
+          {(everything || !planning) && <label className="field" style={{ width: 220 }}>
             <span className="sr">Search entries</span>
             <input
               ref={search}
@@ -543,9 +580,21 @@ export function Activity({ onChanged }: { onChanged?: () => void }) {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
-          </label>
+          </label>}
         </div>
-        {rows === null ? (
+        {!everything && kind === "bill" ? (
+          <BillList bills={bills} accounts={accounts} onOpen={() => go?.("bills")} />
+        ) : !everything && kind === "loan" ? (
+          <LoanList
+            loans={loans}
+            today={today()}
+            onTerms={(id) => {
+              setLoanTarget(id);
+              window.scrollTo(0, 0);
+            }}
+            onPaid={saved}
+          />
+        ) : rows === null ? (
           <div className="meter" style={{ width: "50%" }}>
             <i style={{ width: "100%", opacity: 0.25 }} />
           </div>
@@ -593,8 +642,10 @@ export function Activity({ onChanged }: { onChanged?: () => void }) {
           </>
         ) : (
           <div className="sub">
-            {rows.length
+            {query
               ? "Nothing matches that search."
+              : rows.length && !everything
+                ? `No ${tab.plural} yet.`
               : "Nothing recorded yet. Your first entry appears here as soon as you save it."}
           </div>
         )}

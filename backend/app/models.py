@@ -333,6 +333,42 @@ class CardTerms(Base):
     statement_day: Mapped[int | None] = mapped_column(Integer)
 
 
+class LoanTerms(Base):
+    """The terms of a loan or mortgage account. Its balance still comes only from the journal."""
+
+    __tablename__ = "loan_terms"
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    # car, student, mortgage, personal or other: only how the loan is described.
+    loan_kind: Mapped[str] = mapped_column(String(20))
+    # The yearly rate as a percent, kept as typed ("6.75").
+    apr: Mapped[str] = mapped_column(String(20))
+    # Principal and interest each month, then escrow on top for a mortgage that collects it.
+    payment_minor: Mapped[int] = mapped_column(BigInteger)
+    escrow_minor: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    original_minor: Mapped[int | None] = mapped_column(BigInteger)
+    start_date: Mapped[str | None] = mapped_column(String(10))
+    term_months: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[str] = mapped_column(default=now)
+
+
+class LoanPayment(Base):
+    """One loan payment and the entries it was split into: principal moved to the loan, interest and escrow spent."""
+
+    __tablename__ = "loan_payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    bill_id: Mapped[int | None] = mapped_column(ForeignKey("recurring_bills.id"))
+    due_date: Mapped[str | None] = mapped_column(String(10))
+    date: Mapped[str] = mapped_column(String(10))
+    principal_minor: Mapped[int] = mapped_column(BigInteger)
+    interest_minor: Mapped[int] = mapped_column(BigInteger)
+    escrow_minor: Mapped[int] = mapped_column(BigInteger)
+    principal_entry_id: Mapped[int | None] = mapped_column(ForeignKey("journal_entries.id"))
+    interest_entry_id: Mapped[int | None] = mapped_column(ForeignKey("journal_entries.id"))
+    escrow_entry_id: Mapped[int | None] = mapped_column(ForeignKey("journal_entries.id"))
+    created_at: Mapped[str] = mapped_column(default=now)
+
+
 class AlertAcknowledgement(Base):
     """An alert light the owner has seen. It returns to attention if it gets worse."""
 

@@ -427,7 +427,7 @@ def test_the_existing_ledger_becomes_the_first_persons_with_nothing_lost(owner):
         )
         conn.execute("INSERT INTO sessions VALUES ('old', 1, 'old', 9999999999)")
         # Income sources came later still; a ledger of that time had none of their tables.
-        for table in ("income_entry_sources", "income_source_names", "income_sources"):
+        for table in ("loan_payments", "loan_terms", "income_entry_sources", "income_source_names", "income_sources"):
             conn.execute(f"DROP TABLE {table}")
         conn.execute("ALTER TABLE income_schedules DROP COLUMN source_id")
         conn.execute("ALTER TABLE card_terms DROP COLUMN statement_day")
@@ -439,6 +439,8 @@ def test_the_existing_ledger_becomes_the_first_persons_with_nothing_lost(owner):
         "income_entry_sources",
         "income_source_names",
         "income_sources",
+        "loan_payments",
+        "loan_terms",
     )
     before = all_rows(path, skip=gone)
     assert len(before["journal_entries"]) > 3000 and len(before["exchange_rates"]) > 1500

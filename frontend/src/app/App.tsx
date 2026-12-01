@@ -120,7 +120,7 @@ function Screens() {
             }}
           />
         ) : route === "activity" ? (
-          <Activity onChanged={changed} />
+          <Activity go={go} onChanged={changed} />
         ) : route === "spending" ? (
           <Spending go={go} drill={drill} onDrill={setDrill} onChanged={changed} />
         ) : route === "bills" ? (
