@@ -44,6 +44,25 @@ const loans = [
     payments: [],
   },
 ];
+const row = (date: string, balance: string) => ({ date, paid: "275.00", interest: "30.00", principal: "245.00", balance });
+// $275 a month from Dec 2026; $100 extra brings the last payment in by four months.
+const payoff = (path: string) => {
+  const extra = new URLSearchParams(path.split("?")[1]).get("extra") ?? "0";
+  const adding = Number(extra) > 0;
+  return {
+    owed: "4000.00",
+    apr: "9",
+    payment: "275.00",
+    extra: adding ? "100.00" : "0.00",
+    first_due: "2026-12-10",
+    base: { months_left: 16, payoff_date: "2028-03-10", interest_left: "246.10", never: false, balances: ["3755.00", "3510.00", "0.00"] },
+    with_extra: adding ? { months_left: 12, payoff_date: "2027-11-10", interest_left: "180.00", never: false } : null,
+    months_sooner: adding ? 4 : null,
+    interest_saved: adding ? "66.10" : null,
+    schedule: [row("2026-12-10", "3755.00"), row("2027-01-10", "3510.00"), row("2027-02-10", "0.00")],
+    bitcoin: { usd_per_btc: "100000.00", owed: "4000000", interest_left: adding ? "180000" : "246100", interest_saved: adding ? "66100" : null },
+  };
+};
 let preferences: { payee_rules?: { match: string; category_id: number; account_id: number | null }[]; category_payment_defaults?: Record<string, number> } = {};
 vi.mock("../../lib/api", () => ({
   api: vi.fn(async (path: string, method = "GET", body?: unknown) => {
@@ -55,6 +74,7 @@ vi.mock("../../lib/api", () => ({
     if (path === "/settings/payee-rules") return { ok: true };
     if (path === "/recurring-bills" && method === "GET") return bills;
     if (path === "/loans" && method === "GET") return loans;
+    if (path.includes("/payoff")) return payoff(path);
     if (path.startsWith("/loans/") && path.includes("/split")) return { owed: "8000.00", principal: "230.00", interest: "45.00", escrow: "0.00" };
     if (path.startsWith("/loans")) return { ...loans[0], account_id: 31 };
     if (path === "/accounts" && method === "POST") return { id: 42 };
@@ -189,6 +209,30 @@ describe("transactions", () => {
     fireEvent.click(within(paying).getByRole("button", { name: "Record payment" }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toEqual({ path: "/loans/32/payments", method: "POST", body: { date: expect.any(String), amount: "275.00", interest: "31.20", escrow: "0.00" } });
+  });
+
+  it("shows the payoff, what an extra amount saves, and records an extra payment as all principal", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Loans" }));
+    fireEvent.click(screen.getByRole("button", { name: "Payoff" }));
+    const view = await screen.findByRole("region", { name: "Payoff for Electrical work loan" });
+    await within(view).findByText(/Mar 2028 · 1 year 4 months/);
+    expect(view).toHaveTextContent("₿246,100");
+    // Years are summed from the months: 2027 has two $275 payments.
+    const year = within(view).getByRole("row", { name: /^2027/ });
+    expect(year).toHaveTextContent("$550.00");
+    fireEvent.change(within(view).getByLabelText("Extra each month"), { target: { value: "100" } });
+    await within(view).findByText("4 months sooner");
+    expect(view).toHaveTextContent("Interest saved$66.10₿66,100");
+    expect(calls.some((call) => call.path === "/loans/32/payoff?extra=100")).toBe(true);
+    fireEvent.click(within(view).getByRole("button", { name: "Every month" }));
+    expect(within(view).getAllByRole("row")).toHaveLength(4);
+    fireEvent.click(within(view).getByRole("button", { name: "Pay extra now" }));
+    const extra = screen.getByRole("form", { name: "Pay extra on Electrical work loan" });
+    expect(within(extra).getByLabelText("Extra amount")).toHaveValue("100.00");
+    fireEvent.click(within(extra).getByRole("button", { name: "Record extra payment" }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({ path: "/loans/32/payments", method: "POST", body: { date: expect.any(String), amount: "100.00", extra: true } });
   });
 
   it("suggests past payees only while typing, and closes the list on a pick or Escape", async () => {
