@@ -574,6 +574,21 @@ kbd {
 .chart .lbl {
   fill: var(--ink-2);
 }
+/* Money flow: the stream under the pointer stands out and the rest step back. */
+.flow-stream,
+.flow-stream path {
+  transition: opacity 0.15s ease;
+}
+.flow-stream.cold {
+  opacity: 0.35;
+}
+.flow-stream:focus {
+  outline: none;
+}
+.flow-stream:focus-visible rect {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
 .chart [data-tip] {
   cursor: default;
 }

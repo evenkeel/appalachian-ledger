@@ -614,6 +614,15 @@ function FlowChart({
   restNote: string;
 }) {
   const [ref, measured] = useSize<HTMLDivElement>();
+  // The stream under the pointer (or keyboard focus) stands out; the others step back.
+  const [hot, setHot] = useState<string | null>(null);
+  const hover = (key: string) => ({
+    onMouseEnter: () => setHot(key),
+    onMouseLeave: () => setHot((was) => (was === key ? null : was)),
+    onFocus: () => setHot(key),
+    onBlur: () => setHot((was) => (was === key ? null : was)),
+    className: hot === null ? "flow-stream" : hot === key ? "flow-stream hot" : "flow-stream cold",
+  });
   useFontsReady();
   const width = measured.width || (NO_LAYOUT ? 600 : 0);
   const layout =
@@ -636,10 +645,11 @@ function FlowChart({
         <svg viewBox={`0 0 ${layout.width} ${layout.height}`} role="img" aria-label={label} preserveAspectRatio="none">
           {origins.map((origin, index) => {
             const at = layout.sources[index];
+            const key = `s-${origin.name}`;
             return (
-              <g key={`s-${origin.name}`}>
+              <g key={key} {...hover(key)}>
                 <title>{`${origin.name} ${money(origin.value)}`}</title>
-                <path d={ribbon(layout.sourceX + layout.node, at.y, at.y + at.height, layout.hubX, at.hubY, at.hubY + at.height)} fill="var(--usd)" opacity=".13" />
+                <path d={ribbon(layout.sourceX + layout.node, at.y, at.y + at.height, layout.hubX, at.hubY, at.hubY + at.height)} fill="var(--usd)" opacity={hot === key ? 0.3 : 0.13} />
                 <rect x={layout.sourceX} y={at.y} width={layout.node} height={at.height} rx="2" fill="var(--usd)" />
                 <FlowLabel placed={at} fill={(kind) => (kind === "name" ? "var(--ink-2)" : "var(--ink-3)")} />
               </g>
@@ -649,11 +659,12 @@ function FlowChart({
           {dests.map((d, index) => {
             const at = layout.dests[index];
             const fill = d.kind === "stack" ? "var(--btc)" : d.kind === "rest" ? "var(--ink-3)" : "var(--usd)";
-            const opacity = d.kind === "stack" ? 0.6 : d.kind === "rest" ? 0.1 : 0.2;
+            const opacity = hot === d.key ? (d.kind === "stack" ? 0.85 : d.kind === "rest" ? 0.25 : 0.45) : d.kind === "stack" ? 0.6 : d.kind === "rest" ? 0.1 : 0.2;
             const drill = d.drill ? () => onDrill(d.drill!) : undefined;
             return (
               <g
                 key={d.key}
+                {...hover(d.key)}
                 role={drill ? "button" : undefined}
                 tabIndex={drill ? 0 : undefined}
                 style={drill ? { cursor: "pointer" } : undefined}

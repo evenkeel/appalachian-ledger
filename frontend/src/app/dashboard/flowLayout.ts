@@ -148,13 +148,20 @@ export function layoutFlow({ width, sources, dests, measure }: { width: number; 
   // its usual share to hold its widest amount whole, as long as the ribbons keep some room between.
   const amount = (items: FlowItem[]) => Math.max(0, ...items.map((item) => wide(part(item, "value")))) + edge;
   const between = width - MIN_RIBBONS - NODE * 2;
-  const leftShare = narrow ? width * 0.32 : Math.min(200, width * 0.26),
+  // On a phone a column of income labels would take a quarter of the width from the ribbons, so the
+  // income bars sit at the left edge and each label rides on its own pale ribbon instead.
+  const inside = narrow;
+  const leftShare = Math.min(200, width * 0.26),
     rightShare = narrow ? width * 0.4 : Math.min(340, width * 0.44);
-  const left = clamp(needLeft + edge, 56, Math.max(leftShare, Math.min(amount(sources), between - rightShare)));
-  const right = clamp(needRight + edge, 96, Math.max(rightShare, Math.min(amount(dests), between - left)));
+  const left = inside ? 0 : clamp(needLeft + edge, 56, Math.max(leftShare, Math.min(amount(sources), between - rightShare)));
+  const reserved = inside ? NODE + LABEL_GAP + Math.min(needLeft, width * 0.3) + 4 : left;
+  const right = clamp(needRight + edge, 96, Math.max(rightShare, Math.min(amount(dests), between - reserved)));
   const sourceX = left,
     destX = width - right - NODE,
-    hubX = left + (width - left - right) * 0.42;
+    hubX = inside ? clamp(destX * 0.36, Math.min(reserved, destX - NODE - 24), destX - NODE - 24) : left + (width - left - right) * 0.42;
+  const sourceLabel = inside
+    ? { x: sourceX + NODE + LABEL_GAP, anchor: "start" as const, room: hubX - sourceX - NODE - LABEL_GAP - 4 }
+    : { x: sourceX - LABEL_GAP, anchor: "end" as const, room: left - edge };
 
   return {
     width,
@@ -166,7 +173,7 @@ export function layoutFlow({ width, sources, dests, measure }: { width: number; 
     hub,
     sources: sources.map((item, index) => {
       const { center, ...bar } = sourceBars[index];
-      return { ...bar, x: sourceX - LABEL_GAP, anchor: "end" as const, rows: twoRows(item, center, left - edge) };
+      return { ...bar, x: sourceLabel.x, anchor: sourceLabel.anchor, rows: twoRows(item, center, sourceLabel.room) };
     }),
     dests: dests.map((item, index) => {
       const { center, ...bar } = destBars[index];

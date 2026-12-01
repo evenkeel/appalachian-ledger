@@ -24,7 +24,9 @@ function problems(layout: FlowLayout) {
     }
   }
   // Labels stay on their own side of the ribbons.
-  for (const a of boxes(layout.sources)) if (a.right > layout.sourceX) found.push(`over the income bar: ${a.text}`);
+  // Income labels sit left of their bars, or on a phone on their own ribbons between bar and hub.
+  for (const a of boxes(layout.sources))
+    if (layout.sources[a.owner].anchor === "end" ? a.right > layout.sourceX : a.left < layout.sourceX + layout.node || a.right > layout.hubX) found.push(`over the income bar: ${a.text}`);
   for (const a of boxes(layout.dests)) if (a.left < layout.destX + layout.node) found.push(`over the spending bar: ${a.text}`);
   return found;
 }
@@ -91,6 +93,13 @@ describe("money flow layout", () => {
     expect(layout.dests.map((dest) => dest.rows[1].parts[0].text)).toEqual(["₿420,000 · $400.00", "$2,380", "$3,537"]);
     expect(layout.destX - layout.hubX).toBeGreaterThan(15);
     expect(layout.hubX - layout.sourceX).toBeGreaterThan(15);
+  });
+
+  it("gives the ribbons most of a phone's width instead of a column of income labels", () => {
+    const layout = layoutFlow({ width: 321, ...months["two small income lines"], measure: estimateText });
+    expect(layout.sourceX).toBe(0);
+    expect(layout.sources.every((source) => source.anchor === "start")).toBe(true);
+    expect(layout.destX - layout.sourceX).toBeGreaterThan(321 * 0.5);
   });
 
   it("keeps the hub and both columns inside the chart", () => {
