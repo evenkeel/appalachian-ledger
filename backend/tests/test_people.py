@@ -295,6 +295,7 @@ class CountingSource:
 
     def __init__(self):
         self.quotes = self.histories = 0
+        self.ranges = []
 
     def current(self):
         self.quotes += 1
@@ -303,6 +304,7 @@ class CountingSource:
 
     def history(self, start, end):
         self.histories += 1
+        self.ranges.append((start, end))
         days = (end - start).days + 1
         return [
             Reference(
@@ -320,10 +322,18 @@ def test_prices_are_fetched_once_and_every_ledger_is_priced(client, monkeypatch)
     for name, browser in (("ann", ann), ("ben", ben), ("cat", cat)):
         account = new_account(browser, name=f"{name} checking")
         spent[name] = transaction(browser, account, amount="50.00", date=str(TODAY), description=f"{name} lunch")["id"]
-    while price_sync.tick():
-        pass
-    # Three ledgers, two of them on Coinbase: one quote and one history download in all.
-    assert (source.quotes, source.histories) == (1, 1)
+    # A clock of our own, a few seconds per round, so the pace between batches never depends on how fast this
+    # machine is. The accounts open on 2026-01-01, so the history may take more than one batch to cover.
+    clock = price_sync.utcnow()
+    while price_sync.tick(clock):
+        clock += timedelta(seconds=5)
+    # Three ledgers, two of them on Coinbase: one quote in all, and each stretch of history downloaded once,
+    # in as many batches as one ledger alone would need.
+    start, end = date(2026, 1, 1), clock.date() - timedelta(days=1)
+    batches = -(-((end - start).days + 1) // CountingSource.batch_days)
+    assert source.quotes == 1
+    assert len(source.ranges) == len(set(source.ranges)) == batches
+    assert (source.ranges[0][0], source.ranges[-1][1]) == (start, end)
     for name in ("ann", "ben"):
         with ledger_of(name) as db:
             cost = db.get(ExpenseCost, spent[name])
