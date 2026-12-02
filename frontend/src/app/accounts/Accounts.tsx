@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, MouseEvent } from "react";
 import { api } from "../../lib/api";
 import { Frame } from "../dashboard/charts";
 import { Panel } from "../dashboard/panels";
@@ -50,8 +50,8 @@ export function Accounts({ go, onChanged }: { go: (route: Route) => void; onChan
   const asked = subPath();
   const [sheet, setSheet] = useState<"new" | Account | null>(asked.startsWith("add") ? "new" : null);
   const [showClosed, setShowClosed] = useState(false);
-  // The account whose detail is open, the debt being paid, and a counter that tells the detail to read its entries again.
-  const [detail, setDetail] = useState<number | null>(null);
+  // The account being looked into (#/accounts/<id>), the debt being paid, and a counter that tells the detail to read its entries again.
+  const [detail, setDetail] = useState<number | null>(() => accountIn(asked));
   const [paying, setPaying] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
 
@@ -65,6 +65,18 @@ export function Accounts({ go, onChanged }: { go: (route: Route) => void; onChan
     }
   }, []);
   useEffect(() => void load(), [load]);
+  // The address keeps the open account, so the back button and a reload both land where you were.
+  useEffect(() => {
+    const follow = () => setDetail(accountIn(subPath()));
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
+  const look = (id: number | null) => {
+    setDetail(id);
+    const hash = id === null ? "#/accounts" : `#/accounts/${id}`;
+    if (window.location.hash !== hash) window.history.pushState(null, "", hash);
+    window.scrollTo?.(0, 0);
+  };
 
   if (!state)
     return (
@@ -114,8 +126,44 @@ export function Accounts({ go, onChanged }: { go: (route: Route) => void; onChan
     void load();
     onChanged?.();
   };
-  const opened = open.find((account) => account.id === detail);
+  const opened = accounts.find((account) => account.id === detail);
   const debt = open.find((account) => account.id === paying);
+  const sheets = (
+    <>
+      {sheet !== null && sheet !== "new" && <ChangeSheet account={sheet} card={cards.get(sheet.id)} today={data.today} onClose={() => setSheet(null)} onDone={done} />}
+      {debt && <PaymentSheet debt={debt} accounts={open} today={data.today} onClose={() => setPaying(null)} onDone={done} />}
+    </>
+  );
+
+  // One account on its own: only what happened in it.
+  if (opened)
+    return (
+      <div className="page">
+        <button className="inst-link acc-back" onClick={() => look(null)}>
+          ← All accounts
+        </button>
+        <div className="sr" role="status">
+          {notice}
+        </div>
+        {error && (
+          <p className="gate-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="grid2">
+          <AccountDetail
+            account={opened}
+            today={data.today}
+            version={version}
+            onActivity={() => go("activity")}
+            onDone={done}
+            onPay={() => setPaying(opened.id)}
+            onChange={() => setSheet(opened)}
+          />
+        </div>
+        {sheets}
+      </div>
+    );
 
   return (
     <div className="page">
@@ -191,8 +239,7 @@ export function Accounts({ go, onChanged }: { go: (route: Route) => void; onChan
                         key={account.id}
                         account={account}
                         card={cards.get(account.id)}
-                        open={detail === account.id}
-                        onDetail={() => setDetail(detail === account.id ? null : account.id)}
+                        onOpen={() => look(account.id)}
                         onPay={() => setPaying(account.id)}
                         onChange={() => setSheet(account)}
                       />
@@ -204,18 +251,6 @@ export function Accounts({ go, onChanged }: { go: (route: Route) => void; onChan
               </Panel>
             );
           })}
-        {opened && (
-          <AccountDetail
-            account={opened}
-            today={data.today}
-            version={version}
-            onActivity={() => go("activity")}
-            onDone={done}
-            onPay={() => setPaying(opened.id)}
-            onChange={() => setSheet(opened)}
-            onClose={() => setDetail(null)}
-          />
-        )}
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         {open.length > 0 && (
@@ -233,9 +268,11 @@ export function Accounts({ go, onChanged }: { go: (route: Route) => void; onChan
         <Panel name="Closed accounts" plain="kept for the record" className="narrow">
           <ul className="bl two">
             {closed.map((account) => (
-              <li key={account.id}>
+              <li key={account.id} className="acc-row" onClick={(event) => opens(event) && look(account.id)}>
                 <div className="bl-name">
-                  <b>{account.name}</b>
+                  <button className="acc-name" onClick={() => look(account.id)} aria-label={`Open ${account.name}`}>
+                    {account.name}
+                  </button>
                   <small>{KIND[account.kind] ?? account.kind}</small>
                 </div>
                 <div className="bl-amt num">
@@ -271,19 +308,27 @@ export function Accounts({ go, onChanged }: { go: (route: Route) => void; onChan
           }}
         />
       )}
-      {sheet !== null && sheet !== "new" && <ChangeSheet account={sheet} card={cards.get(sheet.id)} today={data.today} onClose={() => setSheet(null)} onDone={done} />}
-      {debt && <PaymentSheet debt={debt} accounts={open} today={data.today} onClose={() => setPaying(null)} onDone={done} />}
+      {sheets}
     </div>
   );
 }
 
-function Row({ account, card, open, onDetail, onPay, onChange }: { account: Account; card?: Card; open: boolean; onDetail: () => void; onPay: () => void; onChange: () => void }) {
+/** The account id in #/accounts/<id>, or null for the list. */
+function accountIn(sub: string) {
+  return /^\d+$/.test(sub) ? Number(sub) : null;
+}
+/** A click anywhere on a row opens the account, except on its own buttons. */
+const opens = (event: MouseEvent<HTMLElement>) => !(event.target as HTMLElement).closest("button, a, input, select");
+
+function Row({ account, card, onOpen, onPay, onChange }: { account: Account; card?: Card; onOpen: () => void; onPay: () => void; onChange: () => void }) {
   const other = account.currency === "USD" ? null : account.usd === null ? "no price" : usd(account.usd);
   const use = card?.utilization != null ? Math.min(100, coordinate(card.utilization)) : null;
   return (
-    <li>
+    <li className="acc-row" onClick={(event) => opens(event) && onOpen()}>
       <div className="bl-name">
-        <b>{account.name}</b>
+        <button className="acc-name" onClick={onOpen} aria-label={`Open ${account.name}`}>
+          {account.name}
+        </button>
         <small>
           {KIND[account.kind] ?? account.kind}
           {paysBills(account) && " · pays the bills"}
@@ -309,9 +354,6 @@ function Row({ account, card, open, onDetail, onPay, onChange }: { account: Acco
             Pay
           </button>
         )}
-        <button className="btn sm ghost" aria-expanded={open} onClick={onDetail} aria-label={`${open ? "Hide" : "Show"} the detail for ${account.name}`}>
-          {open ? "Hide" : "Details"}
-        </button>
         <button className="btn sm ghost" onClick={onChange} aria-label={`Change ${account.name}`}>
           Change
         </button>
