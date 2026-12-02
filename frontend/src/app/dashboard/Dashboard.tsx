@@ -10,6 +10,7 @@ import { BridgePanel, MoneyFlowPanel, CostOfLivingPanel, hasIncome, useAnalysis,
 import type { SpendingData } from "./history";
 import { BillsPanel, BudgetsPanel, CashAheadPanel, DebtPanel, PacePanel, Panel, SetupPanel, SetupStrip, StackPanel } from "./panels";
 import { shift } from "./charts";
+import { MonthStrip } from "./MonthStrip";
 import { BillSheet, PaycheckSheet } from "./Sheets";
 import type { BillMode } from "./Sheets";
 import type { Flag } from "./panels";
@@ -164,6 +165,7 @@ export function Dashboard({
       {alerts && <Lights data={alerts} onOpen={(id) => onAlert?.(id)} />}
       <div className="panel">
         {!setupDone && <SetupStrip data={data} go={go} onPaycheck={() => setPaycheck(true)} />}
+        <MonthStrip data={data} periods={spending.periods} lens={lens} go={go} />
         <CashAheadPanel
           className="c6"
           flag={flag("cash")}
