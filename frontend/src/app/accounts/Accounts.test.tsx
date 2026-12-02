@@ -111,6 +111,7 @@ const set = (label: string | RegExp, value: string) => fireEvent.change(dialog()
 
 const firstAssets = assets;
 beforeEach(() => {
+  window.history.replaceState(null, "", "#/accounts");
   calls.length = 0;
   accounts = original;
   assets = firstAssets;
@@ -249,7 +250,7 @@ describe("accounts", () => {
   });
   it("opens an account's detail with its entries, newest first, and shows more on request", async () => {
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Show the detail for Everyday checking" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Everyday checking" }));
     const list = within(await screen.findByLabelText("Entries"));
     await list.findByText("Salary");
     expect(calls.some((call) => call.path === "/accounts/3/activity" && call.method === "GET")).toBe(true);
@@ -270,11 +271,65 @@ describe("accounts", () => {
     expect(writes()).toHaveLength(0);
   });
 
+  it("opens one account on its own page from a click anywhere on its row, and comes back", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Open Ridgeline Visa" }).closest("li")!.querySelector(".bl-amt")!);
+    const heading = await screen.findByRole("heading", { level: 2, name: "Ridgeline Visa" });
+    expect(window.location.hash).toBe("#/accounts/10");
+    expect(calls.some((call) => call.path === "/accounts/10/activity")).toBe(true);
+    // Only this account: the other accounts and the totals are off the page.
+    expect(screen.queryByLabelText(/^What you have/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Everyday checking")).not.toBeInTheDocument();
+    expect(heading).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "← All accounts" }));
+    await screen.findByLabelText(/^What you have/);
+    expect(window.location.hash).toBe("#/accounts");
+    // A button on a row does its own job and does not open the account.
+    fireEvent.click(screen.getByRole("button", { name: "Change Rainy day" }));
+    expect(window.location.hash).toBe("#/accounts");
+  });
+
+  it("opens the account named in the address and follows the back button", async () => {
+    window.history.replaceState(null, "", "#/accounts/3");
+    render(
+      <SessionProvider>
+        <Accounts go={go} />
+      </SessionProvider>,
+    );
+    await screen.findByRole("heading", { level: 2, name: "Everyday checking" });
+    window.history.replaceState(null, "", "#/accounts");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await screen.findByLabelText(/^What you have/);
+  });
+
+  it("finds entries within the open account", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Open Everyday checking" }));
+    const list = within(await screen.findByLabelText("Entries"));
+    await list.findByText("Salary");
+    fireEvent.change(list.getByLabelText("Find in Everyday checking"), { target: { value: "groceries" } });
+    const rows = list.getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("Mountain Market");
+    expect(list.getByText(/Showing 1 of 1 entry matching “groceries”/)).toBeInTheDocument();
+    fireEvent.change(list.getByLabelText("Find in Everyday checking"), { target: { value: "nothing like this" } });
+    expect(list.getByText("No entry in Everyday checking matches “nothing like this”.")).toBeInTheDocument();
+  });
+
+  it("opens a closed account to read, without changing it", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Show 1 closed account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Old checking" }));
+    await screen.findByRole("heading", { level: 2, name: "Old checking" });
+    expect(screen.getByText("closed")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change" })).not.toBeInTheDocument();
+  });
+
   it("shows a missing quote as missing and never as a price", async () => {
     accounts = [...original, brokerage];
     await show();
     expect(screen.getByText("Brokerage · 2 holdings · quote stale")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Show the detail for Long-term brokerage" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Long-term brokerage" }));
     const holdings = within(await screen.findByLabelText("Holdings"));
     const [mstr, vti] = holdings.getAllByRole("row").slice(1);
     expect(mstr).toHaveTextContent("MSTR5missing$2,000.00No quote saved");
@@ -286,7 +341,7 @@ describe("accounts", () => {
   it("saves holdings in the exact shape the server expects", async () => {
     accounts = [...original, brokerage];
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Show the detail for Long-term brokerage" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Long-term brokerage" }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit holdings and cash" }));
     set("Shares 2", "12.5");
     fireEvent.click(dialog().getByRole("button", { name: "Add a holding" }));
@@ -319,7 +374,7 @@ describe("accounts", () => {
   it("refreshes quotes only when asked, and shows the new quote", async () => {
     accounts = [...original, brokerage];
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Show the detail for Long-term brokerage" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Long-term brokerage" }));
     const holdings = within(await screen.findByLabelText("Holdings"));
     expect(calls.some((call) => call.path === "/investments/refresh")).toBe(false);
     fireEvent.click(holdings.getByRole("button", { name: "Refresh quotes" }));
@@ -332,7 +387,7 @@ describe("accounts", () => {
     accounts = [...original, brokerage];
     refresh = "fails";
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Show the detail for Long-term brokerage" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Long-term brokerage" }));
     const holdings = within(await screen.findByLabelText("Holdings"));
     const reads = () => calls.filter((call) => call.path === "/accounts" && call.method === "GET").length;
     const before = reads();
@@ -346,7 +401,7 @@ describe("accounts", () => {
   it("records a new value with the amount and date as typed, after the last one", async () => {
     accounts = [...original, home];
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Show the detail for Blue Ridge home" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Blue Ridge home" }));
     const value = within(await screen.findByLabelText("Value"));
     // The history is listed newest first and is never edited.
     const history = within(await value.findByRole("list", { name: "Recorded values, newest first" })).getAllByRole("listitem");
@@ -366,7 +421,7 @@ describe("accounts", () => {
     accounts = [...original, home];
     assets = [];
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Show the detail for Blue Ridge home" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Blue Ridge home" }));
     const value = within(await screen.findByLabelText("Value"));
     await value.findByText(/No value has been recorded/);
     fireEvent.change(value.getByLabelText("Worth now"), { target: { value: "331000" } });

@@ -128,3 +128,31 @@
     min-height: 44px;
   }
 }
+/* The list: a whole row opens its account. */
+.acc-row {
+  cursor: pointer;
+}
+.acc-row:hover .acc-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.acc-name {
+  all: unset;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.acc-name:focus-visible {
+  outline: 2px solid var(--btc);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.acc-back {
+  justify-self: start;
+  align-self: start;
+}
+.acc-find {
+  max-width: 360px;
+}

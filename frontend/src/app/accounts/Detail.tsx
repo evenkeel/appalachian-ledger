@@ -50,7 +50,6 @@ export function AccountDetail({
   onDone,
   onPay,
   onChange,
-  onClose,
 }: {
   account: Account;
   today: string;
@@ -60,7 +59,6 @@ export function AccountDetail({
   onDone: (message: string) => void;
   onPay: () => void;
   onChange: () => void;
-  onClose: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [activity, setActivity] = useState<Activity | null>(null);
@@ -70,12 +68,14 @@ export function AccountDetail({
   const [editing, setEditing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [said, setSaid] = useState("");
+  const [query, setQuery] = useState("");
   const shares = holdsShares(account);
   const byHand = !account.portfolio && account.role === "asset" && account.holding_type === "valued_asset";
 
   // Opening a different account moves the reader to it.
   useEffect(() => {
     setShown(PAGE);
+    setQuery("");
     setSaid("");
     setProblem("");
     heading.current?.scrollIntoView?.({ block: "nearest" });
@@ -114,7 +114,9 @@ export function AccountDetail({
     }
   }
 
-  const rows = activity?.account_id === account.id ? activity.rows : null;
+  const all = activity?.account_id === account.id ? activity.rows : null;
+  const words = query.trim().toLowerCase();
+  const rows = all && words ? all.filter((row) => about(row).join(" ").toLowerCase().includes(words) || row.date.includes(words) || row.change.includes(words)) : all;
   const portfolio = account.portfolio ?? null;
   const canValue = byHand && (valuedByHand(account) || !!asset);
   const history = asset ? [...asset.history].reverse() : [];
@@ -129,20 +131,20 @@ export function AccountDetail({
           {native(account)}
           {account.role === "liability" && <small className="sub"> owed</small>}
         </span>
+        {account.archived && <span className="tag">closed</span>}
         <span className="acc-grow" />
-        <div className="acc-acts">
-          {account.role === "liability" && (
-            <button className="btn sm" onClick={onPay}>
-              Record a payment
+        {!account.archived && (
+          <div className="acc-acts">
+            {account.role === "liability" && (
+              <button className="btn sm" onClick={onPay}>
+                Record a payment
+              </button>
+            )}
+            <button className="btn sm ghost" onClick={onChange}>
+              Change
             </button>
-          )}
-          <button className="btn sm ghost" onClick={onChange}>
-            Change
-          </button>
-          <button className="btn sm ghost" onClick={onClose} aria-label={`Close the detail for ${account.name}`}>
-            Close
-          </button>
-        </div>
+          </div>
+        )}
       </div>
       {problem && (
         <p className="gate-error" role="alert">
@@ -269,6 +271,20 @@ export function AccountDetail({
 
       <section className="acc-part" aria-label="Entries">
         <h3>Entries</h3>
+        {all !== null && all.length > PAGE && (
+          <label className="field acc-find">
+            <span>Find in {account.name}</span>
+            <input
+              type="search"
+              value={query}
+              placeholder="Payee, category, date or amount"
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setShown(PAGE);
+              }}
+            />
+          </label>
+        )}
         {rows === null ? (
           !problem && (
             <div className="meter" style={{ width: "30%" }} aria-busy="true">
@@ -290,11 +306,7 @@ export function AccountDetail({
                 <tbody>
                   {rows.slice(0, shown).map((row) => {
                     const change = BigInt(row.change_minor);
-                    const about = [
-                      ENTRY_KIND[row.kind],
-                      row.counterparty && (row.direction === "in" ? `from ${row.counterparty}` : `to ${row.counterparty}`),
-                      row.category,
-                    ].filter(Boolean);
+                    const notes = about(row).slice(1);
                     return (
                       <tr key={row.id}>
                         <td className="num dim">{row.date}</td>
@@ -306,9 +318,9 @@ export function AccountDetail({
                               <span className="tag">reversed</span>
                             </>
                           )}
-                          {about.length > 0 && <small>{about.join(" · ")}</small>}
+                          {notes.length > 0 && <small>{notes.join(" · ")}</small>}
                         </td>
-                        <td className={`num r ${change >= 0n ? "acc-up" : "acc-down"}`}>{signed(change, account.currency)}</td>
+                        <td className={`num r ${(account.role === "liability" ? change <= 0n : change >= 0n) ? "acc-up" : "acc-down"}`}>{signed(change, account.currency)}</td>
                         <td className="num r">
                           <span className={account.currency === "BITCOIN" ? "private" : undefined}>{money(row.balance, account.currency)}</span>
                         </td>
@@ -320,7 +332,8 @@ export function AccountDetail({
             </div>
             <div className="acc-acts">
               <span className="sub">
-                Showing {Math.min(shown, rows.length)} of {plural(rows.length, "entry").replace("entrys", "entries")}, newest first
+                Showing {Math.min(shown, rows.length)} of {plural(rows.length, "entry").replace("entrys", "entries")}
+                {words ? ` matching “${query.trim()}”` : ""}, newest first
               </span>
               {shown < rows.length && (
                 <button className="btn sm ghost" onClick={() => setShown(shown + PAGE)}>
@@ -333,7 +346,7 @@ export function AccountDetail({
             </div>
           </>
         ) : (
-          <div className="sub">Nothing has been recorded on this account yet.</div>
+          <div className="sub">{words ? `No entry in ${account.name} matches “${query.trim()}”.` : "Nothing has been recorded on this account yet."}</div>
         )}
       </section>
 
@@ -350,6 +363,16 @@ export function AccountDetail({
       )}
     </Panel>
   );
+}
+
+/** The words that describe an entry: its own description, then what kind it is, the other account and the category. */
+function about(row: ActivityRow) {
+  return [
+    row.description,
+    ENTRY_KIND[row.kind],
+    row.counterparty && (row.direction === "in" ? `from ${row.counterparty}` : `to ${row.counterparty}`),
+    row.category,
+  ].filter((part): part is string => Boolean(part));
 }
 
 /** A new value for something valued by hand. It is a dated record after the last one; earlier values are never rewritten. */
