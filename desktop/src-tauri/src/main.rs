@@ -5,9 +5,9 @@
 //! on this computer. When the app quits, the engine's input closes and it stops cleanly.
 //!
 //! Settings → Updates can check for a new version and install it (`check_update`,
-//! `install_update`). Nothing checks on its own: the app goes online for this only when someone
-//! presses the button. An update is downloaded and its signature checked first; then the engine
-//! is stopped the same way as on quit, the new version is installed, and the app opens again.
+//! `install_update`). The interface also calls `check_update` when it opens and every few hours,
+//! to light its Update light; only the release feed is read. An update is downloaded and its
+//! signature checked first; then the engine is stopped the same way as on quit, the new version is installed, and the app opens again.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 

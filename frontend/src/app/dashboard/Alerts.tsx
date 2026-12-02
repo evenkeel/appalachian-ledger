@@ -4,6 +4,8 @@ import { api } from "../../lib/api";
 import { LevelIcon } from "../design/icons";
 import { btc, plural, usd } from "../lib/format";
 import type { Route } from "../lib/router";
+import { UpdateNow } from "../settings/Updates";
+import type { UpdateCheck } from "../settings/Updates";
 
 export type Level = "advisory" | "caution" | "warning";
 type Unit = "USD" | "BITCOIN" | "percent" | "days" | "count" | "text";
@@ -22,7 +24,8 @@ export interface Alert {
   facts: ({ label: string } & Value)[];
   rows: ({ name: string; note: string } & Value)[];
   advice: ({ text: string } & Value) | null;
-  action: { label: string; route?: Route; bill_id?: number } | null;
+  /** `update` names the app version the button installs (the Update light only). */
+  action: { label: string; route?: Route; bill_id?: number; update?: string } | null;
 }
 export interface AlertsData {
   lights: { id: string; label: string }[];
@@ -69,11 +72,6 @@ export function Lights({ data, onOpen }: { data: AlertsData; onOpen: (id: string
   const active = new Map(data.active.map((alert) => [alert.id, alert]));
   return (
     <section className="annun" aria-label="Alerts">
-      {data.active.length ? (
-        <span className="annun-state">{data.active.length} active</span>
-      ) : (
-        <span className="annun-state ok">{LevelIcon.ok} All normal</span>
-      )}
       <div className="lamps" role="list">
         {data.lights.map((light) => {
           const alert = active.get(light.id);
@@ -97,6 +95,36 @@ export function Lights({ data, onOpen }: { data: AlertsData; onOpen: (id: string
       </div>
     </section>
   );
+}
+
+/**
+ * The Update light lives in the desktop app only, and is the one light the app sets itself
+ * rather than the server. It lights while a newer version is out; its button installs it.
+ */
+export function withUpdate(data: AlertsData | null, check: UpdateCheck | null, desktop: boolean): AlertsData | null {
+  if (!data || !desktop) return data;
+  const lights = [...data.lights, { id: "update", label: "Update" }];
+  const version = check?.available;
+  if (!check || !version) return { ...data, lights };
+  const update: Alert = {
+    id: "update",
+    level: "advisory",
+    magnitude: "0",
+    acknowledged: false,
+    panel: null,
+    title: `Version ${version} is ready to install`,
+    why:
+      check.notes ||
+      "A newer version of the app is out. Your ledger stays as it is, and a safety copy of it is saved before anything changes.",
+    facts: [
+      { label: "You have", value: check.current, unit: "text" },
+      { label: "New version", value: version, unit: "text" },
+    ],
+    rows: [],
+    advice: null,
+    action: { label: "Update now", update: version },
+  };
+  return { lights, active: [...data.active, update] };
 }
 
 /** Top-bar button: lit while any caution or warning is unacknowledged. */
@@ -234,7 +262,9 @@ export function AlertDrawer({
           </p>
         )}
         <div className="acts">
-          {action && (
+          {action?.update ? (
+            <UpdateNow version={action.update} />
+          ) : action && (
             <button
               className="btn primary"
               onClick={() => (action.bill_id != null ? onPayBill(action.bill_id) : action.route && onRoute(action.route))}
@@ -243,7 +273,7 @@ export function AlertDrawer({
               {action.bill_id == null && " →"}
             </button>
           )}
-          {!one.acknowledged && (
+          {!one.acknowledged && !action?.update && (
             <button className="btn ghost" onClick={() => onAcknowledge(one.id)}>
               Acknowledge
             </button>

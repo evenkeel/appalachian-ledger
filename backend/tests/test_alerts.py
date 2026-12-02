@@ -1,12 +1,13 @@
 """Alert lights: each trigger at its edge, acknowledgement, and no false alarms."""
 
 import copy
+import json
 from datetime import date, timedelta
 
 import pytest
 
-from app.alerts import Thresholds, evaluate
-from conftest import category, new_account, post, transaction
+from app.alerts import Thresholds, evaluate, thresholds
+from conftest import category, new_account, post
 
 TODAY = "2026-11-19"
 
@@ -256,23 +257,6 @@ def test_price_feed_never_lights_in_manual_mode():
     )
 
 
-def test_missing_price_escalates_by_count_or_age():
-    def missing(count, day="2026-11-18"):
-        return {
-            "missing": [
-                {"date": day, "name": f"Expense {n}", "amount": "5.00", "currency": "USD"} for n in range(count)
-            ]
-        }
-
-    one = lit(reading(), missing(1))["conv"]
-    assert one["level"] == "advisory" and one["title"] == "1 expense has no purchase-date bitcoin price"
-    assert lit(reading(), missing(9))["conv"]["level"] == "advisory"
-    ten = lit(reading(), missing(10))["conv"]
-    assert ten["level"] == "caution" and ten["magnitude"] == "10" and len(ten["rows"]) == 5
-    assert lit(reading(), missing(1, "2026-11-06"))["conv"]["level"] == "advisory"  # 13 days old
-    assert lit(reading(), missing(1, "2026-11-05"))["conv"]["level"] == "caution"  # 14 days old
-
-
 def test_backup_reminders_and_the_grace_period_for_a_new_ledger():
     assert "backup" not in lit(reading(), {"backup_days": 13})
     assert lit(reading(), {"backup_days": 14})["backup"]["level"] == "advisory"
@@ -336,7 +320,6 @@ def test_an_empty_ledger_is_all_dark(owner):
         "util",
         "allow",
         "price",
-        "conv",
         "pay",
         "backup",
         "stack",
@@ -442,15 +425,17 @@ def test_thresholds_are_saved_validated_and_applied(owner):
     assert owner.get("/api/settings/alert-thresholds").json() == changed  # a refused save changes nothing
 
 
-def test_missing_prices_are_reported_only_once_a_price_source_exists(owner):
-    without_backup_light(owner)
-    account = new_account(owner, amount="500")
-    transaction(owner, account, amount="7.00", date="2026-01-05", description="Before any price")
-    assert owner.get("/api/alerts").json()["active"] == []  # no price source: nothing to be missing from
-    post(owner, "/rates", {"day": str(date.today()), "usd_per_btc": "100000"})
-    found = {a["id"]: a for a in owner.get("/api/alerts").json()["active"]}
-    assert found["conv"]["rows"][0]["name"] == "Before any price"
-    assert found["conv"]["level"] == "caution"  # far older than 14 days
+def test_settings_saved_with_the_retired_missing_price_light_still_load():
+    old = Thresholds().model_dump() | {"conv": {"on": True, "caution_count": 10, "caution_age_days": 14}}
+
+    class Saved:
+        settings = json.dumps(old)
+
+    class Db:
+        def get(self, model, key):
+            return Saved()
+
+    assert thresholds(Db()) == Thresholds()
 
 
 def test_a_ledger_that_was_never_backed_up_says_so(owner):

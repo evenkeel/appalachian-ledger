@@ -18,7 +18,7 @@ from . import dashboard
 from . import income
 from .auth import authenticate
 from .db import get_db
-from .models import AlertAcknowledgement, AlertSettings, AuditEvent, ExpenseCost, now
+from .models import AlertAcknowledgement, AlertSettings, AuditEvent, now
 from .money import original, to_minor
 from .price_sync import price_status
 from .prices import parse_time
@@ -35,10 +35,9 @@ LIGHTS = [
     ("util", "Credit use"),
     ("allow", "Allowance"),
     ("price", "Price feed"),
-    ("conv", "Missing price"),
     ("pay", "Paycheck"),
     ("backup", "Backup"),
-    ("stack", "No stack yet"),
+    ("stack", "Stack"),
 ]
 RANK = {"advisory": 1, "caution": 2, "warning": 3}
 
@@ -81,11 +80,6 @@ class PriceRule(Switch):
     failing_minutes: int = Field(30, ge=1, le=10080)
 
 
-class MissingPriceRule(Switch):
-    caution_count: int = Field(10, ge=1, le=100_000)
-    caution_age_days: int = Field(14, ge=1, le=3650)
-
-
 class BackupRule(Switch):
     advisory_days: int = Field(14, ge=1, le=3650)
     caution_days: int = Field(30, ge=1, le=3650)
@@ -110,7 +104,6 @@ class Thresholds(StrictModel):
     util: CreditUseRule = CreditUseRule()
     allow: AllowanceRule = AllowanceRule()
     price: PriceRule = PriceRule()
-    conv: MissingPriceRule = MissingPriceRule()
     pay: PayRule = PayRule()
     backup: BackupRule = BackupRule()
     stack: StackRule = StackRule()
@@ -432,28 +425,6 @@ def evaluate(reading, facts, thresholds=None):
                 )
             )
 
-    # Missing price: expenses with no purchase-date bitcoin price. Shown as missing, never guessed.
-    missing = facts.get("missing") or []
-    if t.conv.on and missing:
-        oldest = min(item["date"] for item in missing)
-        aged = (today - date.fromisoformat(oldest)).days
-        many = len(missing) >= t.conv.caution_count or aged >= t.conv.caution_age_days
-        found.append(
-            alert(
-                "conv",
-                "caution" if many else "advisory",
-                len(missing),
-                f"{len(missing)} expense{' has' if len(missing) == 1 else 's have'} no purchase-date bitcoin price",
-                "Their bitcoin cost is shown as missing, never guessed. Totals that include them are marked partial "
-                "until a dated price is saved.",
-                rows=[
-                    row(item["name"], short_date(item["date"]), item["amount"], item["currency"])
-                    for item in sorted(missing, key=lambda item: item["date"])[:5]
-                ],
-                action={"label": "Review missing prices", "route": "settings"},
-            )
-        )
-
     # Paycheck: expected pay that is late, short or has not come at all.
     if t.pay.on:
         for item in facts.get("pay", []):
@@ -550,24 +521,9 @@ def gather_facts(db, today, reading):
             "quote_age_minutes": int((clock - parse_time(observed)).total_seconds() // 60) if observed else None,
             "failing_minutes": failing,
         }
-    missing = []
-    if reading["setup"]["has_price_source"]:
-        costed = set(db.scalars(select(ExpenseCost.entry_id)))
-        for entry in ledger.active_transactions(db):
-            if entry.kind == "expense" and entry.id not in costed and entry.date <= str(today):
-                account = ledger.account(db, entry.account_id, active=False)
-                missing.append(
-                    {
-                        "date": entry.date,
-                        "name": entry.description,
-                        "amount": original(entry.amount_minor, account.currency),
-                        "currency": account.currency,
-                    }
-                )
     return {
         "backup_days": (clock - parse_time(last_backup)).days if last_backup else None,
         "price": price,
-        "missing": missing,
         "pace_rows": pace_rows(db, today),
         "pay": income.problems(db, today),
     }
@@ -594,7 +550,11 @@ def pace_rows(db, today):
 
 def thresholds(db):
     saved = db.get(AlertSettings, 1)
-    return Thresholds(**json.loads(saved.settings)) if saved else Thresholds()
+    if not saved:
+        return Thresholds()
+    # Settings saved by an older version may name a light that has since been retired.
+    known = set(Thresholds.model_fields)
+    return Thresholds(**{key: value for key, value in json.loads(saved.settings).items() if key in known})
 
 
 def read(db, today=None):

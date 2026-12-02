@@ -170,11 +170,12 @@ Paying a bill for the month keeps using the existing `POST /api/recurring-bills/
 ```jsonc
 {
   // Always the same ten, in this order. A light that is not in `active` is dark.
+  // The desktop app adds an eleventh, "Update", itself; the server never sends it.
   "lights": [{ "id": "overdue", "label": "Bill overdue" }, { "id": "cash", "label": "Cash short" },
              { "id": "card", "label": "Card due" }, { "id": "pace", "label": "Spend pace" },
              { "id": "util", "label": "Credit use" }, { "id": "allow", "label": "Allowance" },
-             { "id": "price", "label": "Price feed" }, { "id": "conv", "label": "Missing price" },
-             { "id": "backup", "label": "Backup" }, { "id": "stack", "label": "No stack yet" }],
+             { "id": "price", "label": "Price feed" }, { "id": "pay", "label": "Paycheck" },
+             { "id": "backup", "label": "Backup" }, { "id": "stack", "label": "Stack" }],
   "active": [{
     "id": "util",
     "level": "caution",                  // "advisory" | "caution" | "warning"

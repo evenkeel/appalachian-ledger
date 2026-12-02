@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Panel } from "../dashboard/panels";
 import { Note, type NoteText } from "./controls";
 
@@ -34,9 +34,68 @@ type State =
   | { step: "available"; check: UpdateCheck }
   | { step: "installing"; version: string };
 
+/** How often the desktop app looks again while it stays open. */
+const RECHECK_MS = 6 * 60 * 60 * 1000;
+
 /**
- * Settings → Updates, in the desktop app only. Nothing goes online until the button is
- * pressed; then the app asks GitHub for the release feed and sends nothing about the ledger.
+ * Looks for a newer version when the app opens, then every few hours, so the Update light can
+ * show it. Only GitHub's release feed is read; nothing about the ledger is sent. A failed look
+ * (offline, say) is quiet and keeps the last answer. Null in a browser or Docker install.
+ */
+export function useUpdateCheck(enabled: boolean): UpdateCheck | null {
+  const [found, setFound] = useState<UpdateCheck | null>(null);
+  useEffect(() => {
+    const bridge = desktopBridge();
+    if (!enabled || !bridge) return;
+    let live = true;
+    const look = () =>
+      bridge("check_update")
+        .then((answer) => live && setFound(answer as UpdateCheck))
+        .catch(() => {});
+    void look();
+    const timer = window.setInterval(look, RECHECK_MS);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [enabled]);
+  return found;
+}
+
+/** The Update light's button: installs exactly the version it names. */
+export function UpdateNow({ version, bridge = desktopBridge() }: { version: string; bridge?: Invoke | null }) {
+  const [installing, setInstalling] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  if (!bridge) return null;
+  async function install() {
+    setProblem(null);
+    setInstalling(true);
+    try {
+      // On success the app closes and opens again on the new version, so this rarely returns.
+      await bridge!("install_update", { version });
+    } catch (error) {
+      setInstalling(false);
+      setProblem(explain(error));
+    }
+  }
+  return (
+    <>
+      <button type="button" className="btn primary" disabled={installing} onClick={() => void install()}>
+        {installing ? "Installing…" : "Update now"}
+      </button>
+      {installing && (
+        <p className="hint" role="status">
+          Downloading and installing version {version}. The app will close and open again by itself. This can take a minute.
+        </p>
+      )}
+      <Note note={problem ? { kind: "error", text: problem } : null} />
+    </>
+  );
+}
+
+/**
+ * Settings → Updates, in the desktop app only. The button asks GitHub for the release feed
+ * and sends nothing about the ledger. The Update light also looks on its own; see useUpdateCheck.
  */
 export function Updates({ bridge = desktopBridge() }: { bridge?: Invoke | null }) {
   const [state, setState] = useState<State>({ step: "idle" });
@@ -68,7 +127,7 @@ export function Updates({ bridge = desktopBridge() }: { bridge?: Invoke | null }
   }
 
   return (
-    <Panel className="c6" name="Updates" plain="only when you ask">
+    <Panel className="c6" name="Updates" plain="checked when the app opens">
       {state.step === "idle" && <div className="sub">See whether a newer version of the app is out.</div>}
       {state.step === "checking" && <div className="sub" role="status">Checking for a newer version…</div>}
       {state.step === "current" && (

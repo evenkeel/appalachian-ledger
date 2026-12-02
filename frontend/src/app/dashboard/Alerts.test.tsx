@@ -1,13 +1,13 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { AlertDrawer, AlertsButton, Lights, formatValue } from "./Alerts";
+import { AlertDrawer, AlertsButton, Lights, formatValue, withUpdate } from "./Alerts";
 import type { Alert, AlertsData } from "./Alerts";
 
 const lights = [
   { id: "overdue", label: "Bill overdue" },
   { id: "cash", label: "Cash short" },
   { id: "util", label: "Credit use" },
-  { id: "conv", label: "Missing price" },
+  { id: "backup", label: "Backup" },
 ];
 const util: Alert = {
   id: "util",
@@ -55,12 +55,46 @@ describe("alert lights", () => {
     expect(screen.getByRole("listitem", { name: /^caution: Credit use/ })).toBeInTheDocument();
     expect(screen.getByRole("listitem", { name: /^warning: Bill overdue/ })).toBeInTheDocument();
     expect(screen.getByRole("listitem", { name: "Cash short: normal" })).toBeInTheDocument();
-    expect(screen.getByText("2 active")).toBeInTheDocument();
   });
 
-  it("says all normal when nothing is lit", () => {
+  it("leaves every light dark, with no extra label, when nothing is lit", () => {
     render(<Lights data={{ lights, active: [] }} onOpen={noop} />);
-    expect(screen.getByText("All normal")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem").map((item) => item.getAttribute("aria-label"))).toEqual(
+      lights.map((light) => `${light.label}: normal`),
+    );
+    expect(screen.queryByText(/All normal|active/)).toBeNull();
+  });
+
+  it("adds the Update light in the desktop app only, lit while a newer version is out", () => {
+    const calm: AlertsData = { lights, active: [] };
+    expect(withUpdate(calm, null, false)).toBe(calm);
+    const dark = withUpdate(calm, { current: "0.1.0-beta.6", available: null, notes: null }, true)!;
+    expect(dark.lights.at(-1)).toEqual({ id: "update", label: "Update" });
+    expect(dark.active).toEqual([]);
+    const ready = withUpdate(calm, { current: "0.1.0-beta.6", available: "0.1.0-beta.7", notes: null }, true)!;
+    expect(ready.active).toHaveLength(1);
+    render(<Lights data={ready} onOpen={noop} />);
+    expect(screen.getByRole("listitem", { name: /^advisory: Update\. Version 0\.1\.0-beta\.7 is ready/ })).toBeInTheDocument();
+    // An update is news, not trouble: the top-bar button stays quiet.
+    render(<AlertsButton data={ready} onOpen={noop} />);
+    expect(screen.getByRole("button", { name: "No alerts. 0 unacknowledged." })).toBeInTheDocument();
+  });
+
+  it("installs the offered version from the Update light's detail", () => {
+    const invoke = vi.fn(() => new Promise(() => {}));
+    (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = { invoke };
+    try {
+      const ready = withUpdate({ lights, active: [] }, { current: "0.1.0-beta.6", available: "0.1.0-beta.7", notes: "Fixes things." }, true)!;
+      render(<AlertDrawer data={ready} open="update" onOpen={noop} onClose={noop} onAcknowledge={noop} onRoute={noop} onPayBill={noop} />);
+      const drawer = screen.getByRole("dialog", { name: "Update" });
+      expect(within(drawer).getByText("Fixes things.")).toBeInTheDocument();
+      expect(within(drawer).queryByRole("button", { name: "Acknowledge" })).toBeNull();
+      fireEvent.click(within(drawer).getByRole("button", { name: "Update now" }));
+      expect(invoke).toHaveBeenCalledWith("install_update", { version: "0.1.0-beta.7" });
+      expect(within(drawer).getByText(/The app will close and open again by itself/)).toBeInTheDocument();
+    } finally {
+      delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    }
   });
 
   it("lights the top-bar button for the worst unacknowledged level only", () => {
