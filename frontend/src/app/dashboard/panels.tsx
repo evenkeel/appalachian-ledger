@@ -66,18 +66,39 @@ function NotSetUp({ className, name, plain, needs, action }: { className?: strin
   );
 }
 
-export function Collecting({ className, name, plain, have, need, note }: { className?: string; name: string; plain: string; have: number; need: number; note: string }) {
+export function Collecting({
+  className,
+  name,
+  plain,
+  have,
+  need,
+  note,
+  ready,
+}: {
+  className?: string;
+  name: string;
+  plain: string;
+  have: number;
+  need: number;
+  note: string;
+  /** Enough days are on record; only the note explains what is still missing. */
+  ready?: boolean;
+}) {
   const shown = Math.min(have, need);
   return (
     <Panel className={className} name={name} plain={plain} inop>
       <div className="wait">
-        <div className="sub">
-          Collecting data — <b className="num">{shown} of {need}</b> days
-        </div>
-        <div className="meter" role="img" aria-label={`${shown} of ${need} days collected`}>
-          <i style={{ width: `${(shown / need) * 100}%` }} />
-        </div>
-        <div className="hint">{note}</div>
+        {!ready && (
+          <>
+            <div className="sub">
+              Collecting data — <b className="num">{shown} of {need}</b> days
+            </div>
+            <div className="meter" role="img" aria-label={`${shown} of ${need} days collected`}>
+              <i style={{ width: `${(shown / need) * 100}%` }} />
+            </div>
+          </>
+        )}
+        <div className={ready ? "sub" : "hint"}>{note}</div>
       </div>
     </Panel>
   );
@@ -216,7 +237,7 @@ export function CashAheadPanel({
   return (
     <Panel className={className} flag={flag} name={FORECAST} plain={FORECAST_PLAIN} link={own ? undefined : { label: "Bills", onClick: () => go("bills") }}>
       <div className="split" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
-        <div style={{ flex: "1 1 240px" }}>
+        <div style={{ flex: "1 1 220px" }}>
           <div className="lead" style={{ fontWeight: 700, color: short ? "var(--warn)" : undefined }}>
             {short ? (late ? `Short on ${shortDate(short.date)}` : payday ? "Short before payday" : "Short within 30 days") : payday ? "Covered through payday" : "Covered for the next 30 days"}
           </div>
@@ -247,7 +268,7 @@ export function CashAheadPanel({
             </div>
           )}
         </div>
-        <div className="kv" style={{ flex: "2 1 330px" }}>
+        <div className="kv tight" style={{ flex: "2 1 380px" }}>
           <div>
             <span>In checking</span>
             <b>{usd(cash.start)}</b>
@@ -317,11 +338,13 @@ export function StackPanel({ className, data, flag, go }: { className?: string; 
         }
       />
     );
-  const rates = stack.rates.filter((point) => point.rate !== null);
-  const now = stack.stack_rate,
-    earlier = rates.slice(0, -1);
-  const last = earlier.length ? Number(earlier[earlier.length - 1].rate) : null;
+  // Months before this one that have a rate. Early in a month, before any income, the latest of them stands in.
+  const earlier = stack.rates.filter((point) => point.rate !== null && point.month !== data.month);
+  const now = stack.stack_rate;
+  const previous = earlier.length ? earlier[earlier.length - 1] : null;
+  const last = previous ? Number(previous.rate) : null;
   const best = earlier.length ? Math.max(...earlier.map((p) => Number(p.rate))) : null;
+  const quiet = cents(stack.buys.usd) === 0n && stack.buys.count === 0 && BigInt(stack.gained.split(".")[0]) === 0n;
   const span = coordinate(stack.milestone.next) - coordinate(stack.milestone.previous);
   const progress = span > 0 ? ((coordinate(stack.held) - coordinate(stack.milestone.previous)) / span) * 100 : 0;
   const toGo = (BigInt(stack.milestone.next) - BigInt(stack.held)).toString();
@@ -332,34 +355,44 @@ export function StackPanel({ className, data, flag, go }: { className?: string; 
         <StackTape stack={stack} />
         <div style={{ flex: 1, display: "grid", gap: 6, alignContent: "start", minWidth: 0 }}>
           <div className="num hero btc private">{btc(stack.held)}</div>
-          <div className="sub">
-            <b className="num btc">
-              {up ? "▲" : "▼"} {btc(stack.gained.replace("-", ""))}
-            </b>{" "}
-            this month
-          </div>
-          <div className="sub num">
-            {stack.buys.count ? `${plural(stack.buys.count, "buy")} for ${usd(stack.buys.usd)}` : "No buys yet this month"}
-          </div>
+          {quiet ? (
+            <div className="sub">No buys yet in {longMonth(data.month)}</div>
+          ) : (
+            <>
+              <div className="sub">
+                <b className="num btc">
+                  {up ? "▲" : "▼"} {btc(stack.gained.replace("-", ""))}
+                </b>{" "}
+                this month
+              </div>
+              <div className="sub num">{stack.buys.count ? `${plural(stack.buys.count, "buy")} for ${usd(stack.buys.usd)}` : "No buys yet this month"}</div>
+            </>
+          )}
           <StackSpark history={stack.history} />
         </div>
       </div>
       <div className="rate">
         <div>
-          <span className="lbl">Stack rate</span>
-          <b className="num btc">{now !== null ? `${now}%` : "—"}</b>
+          <span className="lbl">Stack rate{now === null && previous ? ` · ${monthName(previous.month)}` : ""}</span>
+          <b className="num btc" style={now === null && previous ? { opacity: 0.7 } : undefined}>
+            {now !== null ? `${now}%` : previous ? `${previous.rate}%` : "—"}
+          </b>
           <span className="sub">of income stacked</span>
         </div>
         <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 3 }}>
           <StackRateBars rates={stack.rates} />
           <div className="sub">
             {now === null ? (
-              "Shows once this month has income."
+              previous ? (
+                `${longMonth(data.month)} shows once it has income.`
+              ) : (
+                "Shows once this month has income."
+              )
             ) : last === null ? (
               "Higher is better."
             ) : (
               <>
-                {Number(now) >= last ? "▲" : "▼"} {Math.abs(Number(now) - last).toFixed(1)} pts vs {longMonth(earlier[earlier.length - 1].month)}
+                {Number(now) >= last ? "▲" : "▼"} {Math.abs(Number(now) - last).toFixed(1)} pts vs {longMonth(previous!.month)}
                 {best !== null && Number(now) > best && (
                   <>
                     {" · "}
@@ -409,12 +442,33 @@ export function StackPanel({ className, data, flag, go }: { className?: string; 
   );
 }
 
-export function PacePanel({ className, data, flag, lens, go }: { className?: string; flag?: Flag; data: DashboardData; lens: Lens; go: Go }) {
+const ordinal = (day: number) => (day % 10 === 1 && day !== 11 ? "st" : day % 10 === 2 && day !== 12 ? "nd" : day % 10 === 3 && day !== 13 ? "rd" : "th");
+
+export function PacePanel({
+  className,
+  data,
+  flag,
+  lens,
+  go,
+  own,
+}: {
+  className?: string;
+  flag?: Flag;
+  data: DashboardData;
+  lens: Lens;
+  go: Go;
+  /** True on the Spending screen itself, where a link to Spending would go nowhere. */
+  own?: boolean;
+}) {
   const pace = data.pace;
   const format = lens === "USD" ? usd : btc;
   const current = pace.current[lens][pace.day - 1] ?? null;
   const prior = pace.previous ? (pace.previous[lens][Math.min(pace.day, pace.previous[lens].length) - 1] ?? null) : null;
-  const priorName = monthName(shift(data.month, -1));
+  const priorWhole = pace.previous ? (pace.previous[lens][pace.previous[lens].length - 1] ?? null) : null;
+  const priorMonth = shift(data.month, -1);
+  const priorName = monthName(priorMonth),
+    nowName = monthName(data.month);
+  const days = pace.day === 1 ? "1" : `1–${pace.day}`;
   const nothingYet = !pace.previous && pace.missing_conversions === 0 && pace.current.USD.every((value) => value !== null && cents(value) === 0n);
   if (nothingYet)
     return (
@@ -431,38 +485,98 @@ export function PacePanel({ className, data, flag, lens, go }: { className?: str
       />
     );
   // Exact difference in cents or whole bitcoin; the percentage is a label only.
-  let difference: ReactNode = null;
-  if (current !== null && prior !== null) {
+  let verdict = `Spending in ${longMonth(data.month)}`,
+    difference: ReactNode = pace.previous ? null : <>The line starts with your first expense. It is set against last month once a full month is recorded.</>;
+  const partial = pace.previous_from ?? null;
+  if (partial)
+    difference = (
+      <>
+        Your records start {shortDate(partial)}, so {longMonth(priorMonth)} is only partly here. The two months are compared from {longMonth(shift(data.month, 1))}.
+      </>
+    );
+  else if (current !== null && prior !== null) {
     const a = lens === "USD" ? cents(current) : BigInt(current),
       b = lens === "USD" ? cents(prior) : BigInt(prior);
     const delta = a - b,
       size = delta < 0n ? -delta : delta;
     const amount = lens === "USD" ? usd(fromCents(size)) : btc(size.toString());
     const percent = b === 0n ? null : (Number(delta) / Number(b)) * 100;
-    difference = (
-      <span className="sub num">
-        <b style={{ color: "var(--ink)" }}>
-          {amount} {delta >= 0n ? "more" : "less"}
-        </b>{" "}
-        than {priorName} 1–{pace.day}
-        {percent !== null && ` · ${percent >= 0 ? "+" : "−"}${Math.abs(percent).toFixed(1)}%`}
-      </span>
-    );
+    verdict = delta === 0n ? `Level with ${longMonth(priorMonth)}` : delta < 0n ? `Spending less than ${longMonth(priorMonth)}` : `Spending more than ${longMonth(priorMonth)}`;
+    difference =
+      delta === 0n ? (
+        <>The same as {priorName} {days}, to the {lens === "USD" ? "cent" : "bitcoin"}.</>
+      ) : (
+        <span className="num">
+          <b className={delta < 0n ? "ok" : undefined} style={delta < 0n ? undefined : { color: "var(--ink)" }}>
+            {amount} {delta > 0n ? "more" : "less"}
+          </b>{" "}
+          than {priorName} {days}
+          {percent !== null && ` · ${percent >= 0 ? "+" : "−"}${Math.abs(percent).toFixed(1)}%`}
+        </span>
+      );
   }
+  const colour = lens === "USD" ? "var(--usd)" : "var(--btc)";
   return (
-    <Panel className={className} flag={flag} name="Spend pace" plain={pace.previous ? "vs last month" : "this month so far"} link={{ label: "Spending", onClick: () => go("spending") }}>
-      <div className="split" style={{ alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: "4px 12px" }}>
-        <span className="num read">{current !== null ? format(current) : "Partial"}</span>
-        {difference}
+    <Panel
+      className={className}
+      flag={flag}
+      name="Spend pace"
+      plain={pace.previous ? "this month against last, day by day" : "this month so far"}
+      link={own ? undefined : { label: "Spending", onClick: () => go("spending") }}
+    >
+      <div className="split" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
+        <div style={{ flex: "1 1 220px" }}>
+          <div className="lead" style={{ fontWeight: 700 }}>
+            {verdict}
+          </div>
+          <div className="sub">{difference}</div>
+        </div>
+        <div className="kv tight" style={{ flex: "2 1 380px" }}>
+          <div>
+            <span>
+              Spent {nowName} {days}
+            </span>
+            <b style={{ color: lens === "BITCOIN" ? "var(--btc)" : undefined }}>{current !== null ? format(current) : "Partial"}</b>
+          </div>
+          {pace.previous && (
+            <>
+              {!partial && (
+                <div>
+                  <span>
+                    {priorName} {days}
+                  </span>
+                  <b>{prior !== null ? format(prior) : "Partial"}</b>
+                </div>
+              )}
+              <div>
+                <span>{partial ? `${priorName}, from the ${Number(partial.slice(8))}${ordinal(Number(partial.slice(8)))}` : `All of ${priorName}`}</span>
+                <b>{priorWhole !== null ? format(priorWhole) : "Partial"}</b>
+              </div>
+            </>
+          )}
+        </div>
       </div>
       <PaceChart pace={pace} lens={lens} month={data.month} />
+      <div className="key">
+        <span>
+          <i style={{ background: colour }} />
+          {longMonth(data.month)} so far
+        </span>
+        {pace.previous && (
+          <span>
+            <i className="dash" />
+            {longMonth(priorMonth)}
+            {partial ? `, from ${shortDate(partial)}` : ""}
+          </span>
+        )}
+        <span className="dim">Running total, day by day. Point at a day to read it.</span>
+      </div>
       {lens === "BITCOIN" && pace.missing_conversions > 0 && (
         <div className="hint">
           {plural(pace.missing_conversions, "expense")} this month {pace.missing_conversions === 1 ? "has" : "have"} no saved bitcoin price, so the
           bitcoin line stops there. Nothing is guessed.
         </div>
       )}
-      {!pace.previous && <div className="hint">Comparison with last month starts once a full month is recorded. Nothing is estimated before then.</div>}
     </Panel>
   );
 }
@@ -667,7 +781,7 @@ export function BudgetsPanel({ className, data, flag, go }: { className?: string
       />
     );
   return (
-    <Panel className={className} flag={flag} name="Allowances" plain="dollar limits by category" link={{ label: "Change", onClick: () => go("spending") }}>
+    <Panel className={className} flag={flag} name="Allowances" plain="by category" link={{ label: "Change", onClick: () => go("spending") }}>
       <div style={{ display: "grid", gap: 9 }}>
         {items.slice(0, 5).map((item) => (
           <div key={item.category_id} style={{ display: "grid", gap: 4 }}>
@@ -686,6 +800,47 @@ export function BudgetsPanel({ className, data, flag, go }: { className?: string
       </div>
       <div className="hint">The mark is today. A bar past the mark is spending faster than the month.</div>
     </Panel>
+  );
+}
+
+/** Once there is an account, the steps still open sit in one slim row and the panels keep their places. */
+export function SetupStrip({ data, go, onPaycheck }: { data: DashboardData; go: Go; onPaycheck: () => void }) {
+  const s = data.setup;
+  const steps: { done: boolean; title: string; why: string; label: string; act: () => void }[] = [
+    { done: s.has_paycheck, title: "Add the income you expect", why: "puts payday on the Checking forecast", label: "Add income", act: onPaycheck },
+    { done: s.has_bills, title: "Add your bills", why: "turns on Bills and the forecast", label: "Add bills", act: () => go("bills", "add") },
+    { done: s.has_bitcoin, title: "Record your bitcoin", why: "turns on Stack", label: "Add bitcoin", act: () => go("accounts", "add-bitcoin") },
+    { done: s.has_backup, title: "Make an encrypted backup", why: "so a lost computer is not a lost ledger", label: "Back up", act: () => go("settings") },
+  ];
+  const total = steps.length + 1,
+    done = steps.filter((step) => step.done).length + 1;
+  return (
+    <section className="inst setup-strip c12" aria-label={`Get set up: ${done} of ${total} done`}>
+      <div className="setup-strip-h">
+        <span className="inst-name">Get set up</span>
+        <span className="inst-plain num">
+          {done} of {total} done
+        </span>
+        <div className="meter" role="img" aria-label={`${done} of ${total} setup steps done`}>
+          <i style={{ width: `${(done / total) * 100}%`, background: "var(--ok)" }} />
+        </div>
+      </div>
+      <ul>
+        {steps
+          .filter((step) => !step.done)
+          .map((step) => (
+            <li key={step.title}>
+              <span>
+                {step.title}
+                <small>{step.why}</small>
+              </span>
+              <button className="btn sm" onClick={step.act}>
+                {step.label}
+              </button>
+            </li>
+          ))}
+      </ul>
+    </section>
   );
 }
 

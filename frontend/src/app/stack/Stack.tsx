@@ -137,7 +137,7 @@ export function Stack({ go }: { go: (route: Route, sub?: string) => void }) {
         <RatePanel className="c7" stack={data.stack} month={data.month} months={months} range={range} />
         <WalletsPanel className="c5" wallets={wallets} failed={"Wallets" in gaps} held={data.stack.held} go={go} />
         <BuysPanel className="c7" buys={buys} failed={"Buys" in gaps} data={data} go={go} />
-        <CostOfLivingPanel className="c7" data={data} periods={spending.periods} onWhy={() => go("learn", "cost-of-living")} />
+        <CostOfLivingPanel className="c7" data={data} periods={spending.periods} rows={spending.transactions} onWhy={() => go("learn", "cost-of-living")} />
         {price}
       </div>
     </div>
@@ -162,13 +162,19 @@ function HeldPanel({ className, data, months, range }: { className: string; data
         <StackTape stack={stack} />
         <div className="stk-held">
           <div className="num hero btc private">{btc(stack.held)}</div>
-          <div className="sub">
-            <b className="num btc">
-              {up ? "▲" : "▼"} {btc(stack.gained.replace("-", ""))}
-            </b>{" "}
-            in {longMonth(data.month)}
-          </div>
-          <div className="sub num">{stack.buys.count ? `${plural(stack.buys.count, "buy")} for ${usd(stack.buys.usd)} this month` : "No buys yet this month"}</div>
+          {stack.buys.count === 0 && BigInt(stack.gained.split(".")[0]) === 0n ? (
+            <div className="sub">No buys yet in {longMonth(data.month)}</div>
+          ) : (
+            <>
+              <div className="sub">
+                <b className="num btc">
+                  {up ? "▲" : "▼"} {btc(stack.gained.replace("-", ""))}
+                </b>{" "}
+                in {longMonth(data.month)}
+              </div>
+              <div className="sub num">{stack.buys.count ? `${plural(stack.buys.count, "buy")} for ${usd(stack.buys.usd)} this month` : "No buys yet this month"}</div>
+            </>
+          )}
           <div className="sub">
             {stack.streak_months > 0 && (
               <>
@@ -247,8 +253,16 @@ function RatePanel({ className, stack, month, months, range }: { className: stri
     <Panel className={className} name="Stack rate" plain="your score · share of income stacked · higher is better">
       <div className="stk-rate">
         <div>
-          <b className="num hero btc">{now !== null ? `${now}%` : "—"}</b>
-          <span className="sub">{now !== null ? `of ${longMonth(month)}'s income stacked so far` : `No income recorded in ${longMonth(month)} yet, so no rate`}</span>
+          <b className="num hero btc" style={now === null && last ? { opacity: 0.7 } : undefined}>
+            {now !== null ? `${now}%` : last ? `${last.stack_rate}%` : "—"}
+          </b>
+          <span className="sub">
+            {now !== null
+              ? `of ${longMonth(month)}'s income stacked so far`
+              : last
+                ? `of ${longMonth(last.month)}'s income stacked. ${longMonth(month)} shows once it has income.`
+                : `No income recorded in ${longMonth(month)} yet, so no rate`}
+          </span>
         </div>
         <dl className="kv stk-kv">
           {last && now !== null && (

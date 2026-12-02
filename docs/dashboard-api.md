@@ -87,6 +87,9 @@ Nothing here creates a posting except the three write actions that say so.
     // an entry is null from the first day that includes an expense with no saved conversion.
     "current": { "USD": ["0.00", "62.40"], "BITCOIN": ["0", "52891"] },      // length = day
     "previous": { "USD": ["0.00"], "BITCOIN": ["0"] },                       // full previous month, or null if it has no expenses
+    // The ledger's first date when it began partway through the previous month, else null. The months then
+    // cover different days: both are drawn, neither is called ahead, and the Spend pace alert stays off.
+    "previous_from": null,
     "missing_conversions": 0
   },
   "debt": {

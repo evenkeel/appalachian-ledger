@@ -14,7 +14,7 @@ vi.mock("../../lib/api", () => ({
   api: vi.fn(async (path: string, method = "GET", body?: unknown) => {
     calls.push({ path, method, body });
     if (path === "/dashboard") return current;
-    if (path.startsWith("/transactions")) return current === empty ? [] : transactions;
+    if (path.startsWith("/transactions")) return current === empty ? [] : transactions.filter((row) => !current.first_entry_date || row.date >= current.first_entry_date);
     if (path === "/categories") return categories;
     if (path.startsWith("/reports")) return current === empty ? { month: "2026-11", dual: { USD: { income_categories: [], categories: [] }, BITCOIN: { income_categories: [], categories: [] } } } : report;
     if (path.startsWith("/spending-history")) return { periods: history };
@@ -146,7 +146,30 @@ describe("dashboard", () => {
     current = { ...reading, days_of_history: 19, first_entry_date: "2026-11-01" };
     history = [];
     await show();
-    expect(await screen.findByLabelText("Cost of living: the same life, priced two ways")).toHaveTextContent("Collecting data — 19 of 60 days");
+    // From the first expense the panel reads the days on record in both units, and says when the monthly chart starts.
+    const cost = await screen.findByLabelText("Cost of living: the same life, priced two ways");
+    await waitFor(() => expect(cost).toHaveTextContent("Since Nov 2, your life has cost $154.20, or ₿129,840 at each day's price."));
+    expect(within(cost).getByRole("img", { name: /^Running cost of living since Nov 2/ })).toBeInTheDocument();
+    expect(cost).toHaveTextContent("The month-by-month chart starts Jan 1, once two full months are on record.");
+    expect(within(cost).getByRole("img", { name: "19 of 61 days collected" })).toBeInTheDocument();
+    expect(cost).not.toHaveTextContent("Collecting data");
+  });
+
+  it("does not compare this month with one the ledger only partly recorded", async () => {
+    current = { ...reading, first_entry_date: "2026-10-12", pace: { ...reading.pace, previous_from: "2026-10-12" } };
+    await show();
+    const pace = screen.getByLabelText(/^Spend pace/);
+    expect(pace).toHaveTextContent("Your records start Oct 12, so October is only partly here. The two months are compared from December.");
+    expect(pace).not.toHaveTextContent(/more than|less than/);
+  });
+
+  it("keeps the remaining setup steps in one slim row once there is an account", async () => {
+    current = { ...reading, setup: { ...reading.setup, has_backup: false } };
+    await show();
+    const strip = screen.getByLabelText("Get set up: 4 of 5 done");
+    expect(strip).toHaveTextContent("Make an encrypted backup");
+    expect(strip).not.toHaveTextContent("Add your bills");
+    expect(screen.getByLabelText("Cost of living: the same life, priced two ways")).toBeInTheDocument();
   });
 
   it("shows the same life priced in both systems once two full months exist", async () => {

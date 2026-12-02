@@ -2226,3 +2226,68 @@ a.btn {
   text-align: right;
   font-family: var(--font-num);
 }
+
+/* ---------- Dashboard polish ---------- */
+.key i.dash {
+  height: 0;
+  width: 14px;
+  border-radius: 0;
+  border-top: 2px dotted var(--ink-3);
+  vertical-align: middle;
+}
+/* A reading drawn over a chart keeps a rim of the panel behind it, so lines never run through the figures. */
+.chart .pace-read {
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+.setup-strip {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 8px 14px;
+}
+.setup-strip-h {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: none;
+}
+.setup-strip-h .meter {
+  width: 84px;
+  align-self: center;
+}
+.setup-strip ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  flex: 1;
+  justify-content: flex-start;
+}
+.setup-strip li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--t-small);
+}
+.setup-strip li small {
+  display: block;
+  color: var(--ink-3);
+  font-size: var(--t-label);
+}
+@media (max-width: 1180px) {
+  .panel > .c6 {
+    grid-column: 1 / -1;
+  }
+  .setup-strip ul {
+    justify-content: flex-start;
+  }
+}
+.kv.tight div > span {
+  white-space: nowrap;
+}

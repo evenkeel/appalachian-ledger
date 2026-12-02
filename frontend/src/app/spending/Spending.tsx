@@ -3,7 +3,7 @@ import { api } from "../../lib/api";
 import { categoryKey } from "../../lib/spendingAnalysis";
 import type { Report } from "../../lib/types";
 import { EntryTable } from "../activity/EntryTable";
-import { BridgePanel, MoneyFlowPanel, CostOfLivingPanel, lastDay, useAnalysis, useSpendingData } from "../dashboard/history";
+import { BridgePanel, MoneyFlowPanel, CostOfLivingPanel, hasIncome, lastDay, useAnalysis, useSpendingData } from "../dashboard/history";
 import type { SpendingData } from "../dashboard/history";
 import { PacePanel, Panel } from "../dashboard/panels";
 import type { DashboardData } from "../dashboard/types";
@@ -77,6 +77,13 @@ function Loaded({ data, spending, go, drill, onDrill, onChanged }: { data: Dashb
   // The entries behind one category of an earlier month, chosen in the flow.
   const [past, setPast] = useState<{ month: string; key: string } | null>(null);
   const [pastRows, setPastRows] = useState<History | null>(null);
+  // In the first days of a month, before any income, Money flow opens on last month rather than on nothing.
+  const [steered, setSteered] = useState(false);
+  useEffect(() => {
+    if (steered || !spending.report || months.length < 2) return;
+    setSteered(true);
+    if (!hasIncome(spending.report)) setFlowMonth(months[months.length - 2]);
+  }, [steered, spending.report, months]);
   const earlier = flowMonth !== data.month;
   // A change anywhere in the ledger may reach an earlier month, so a new reading discards the kept ones.
   useEffect(() => setReports({}), [data]);
@@ -117,8 +124,8 @@ function Loaded({ data, spending, go, drill, onDrill, onChanged }: { data: Dashb
         </p>
       )}
       <div className="grid2">
-        <PacePanel className="c5" data={data} lens={lens} go={go} />
-        <BridgePanel className="c7" data={data} analysis={analysis} lens={lens} selected={drill} onDrill={onDrill} />
+        <PacePanel className="c6" data={data} lens={lens} go={go} own />
+        <BridgePanel className="c6" data={data} analysis={analysis} lens={lens} selected={drill} onDrill={onDrill} />
         <MoneyFlowPanel
           className="c12"
           data={data}
@@ -180,7 +187,7 @@ function Loaded({ data, spending, go, drill, onDrill, onChanged }: { data: Dashb
             Select a bridge row or a spending stream to list its entries here.
           </p>
         )}
-        <CostOfLivingPanel className="c7" data={data} periods={spending.periods} onWhy={() => go("learn", "cost-of-living")} />
+        <CostOfLivingPanel className="c7" data={data} periods={spending.periods} rows={spending.transactions} onWhy={() => go("learn", "cost-of-living")} />
         <AllowancesPanel className="c5" month={data.month} elapsed={data.budgets.month_elapsed_percent} categories={spending.categories} onChanged={onChanged} />
         <HistoryPanel className="c12" data={data} lens={lens} />
       </div>

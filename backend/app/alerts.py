@@ -299,7 +299,8 @@ def evaluate(reading, facts, thresholds=None):
 
     # Spend pace: needs both a ratio and a dollar floor, so one early shop cannot trigger it.
     pace = reading["pace"]
-    if t.pace.on and pace["previous"] and pace["day"] >= t.pace.from_day:
+    # Last month only partly on record is not a fair month to be "ahead" of.
+    if t.pace.on and pace["previous"] and not pace.get("previous_from") and pace["day"] >= t.pace.from_day:
         current = pace["current"]["USD"][pace["day"] - 1]
         before = pace["previous"]["USD"]
         prior = before[min(pace["day"], len(before)) - 1]

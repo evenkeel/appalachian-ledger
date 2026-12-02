@@ -92,7 +92,8 @@ describe("Income", () => {
     expect(within(now).getByText("₿3,400,000")).toBeInTheDocument();
     // October has a paycheck with no saved price: the year has no bitcoin total, and its row says so.
     expect(within(now).queryByText(/₿7,100,000/)).not.toBeInTheDocument();
-    expect(within(now).getByText("No price")).toBeInTheDocument();
+    // October itself, shown beside this month, says the same.
+    expect(within(now).getAllByText("No price")).toHaveLength(2);
     const saved = screen.getByRole("region", { name: /Share saved in bitcoin/ });
     const october = within(saved).getByText("Oct 2026").closest("tr")!;
     expect(within(october).getByText("No price")).toBeInTheDocument();

@@ -161,7 +161,7 @@ describe("learn", () => {
   it("on an empty ledger still reads completely and draws no empty chart", async () => {
     current = empty;
     show();
-    expect(await screen.findByText(/Collecting data/)).toHaveTextContent("0 of 60");
+    expect(await screen.findByText(/month-by-month chart starts once two full months are on record/)).toBeInTheDocument();
     expect(screen.queryByRole("img", { name: /Monthly cost of living/ })).not.toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(LEARN_TOPICS.length);
     // No figure of the reader's own is invented when there is none.
