@@ -64,7 +64,9 @@ describe("dashboard", () => {
     expect(tips().some((tip) => tip.includes("₿21,932,000"))).toBe(true);
     act(() => setPrivate(true));
     expect(document.documentElement).toHaveAttribute("data-private");
-    expect(tips().filter((tip) => /₿\d/.test(tip))).toEqual([]);
+    // A panel redrawn by a late answer just before the switch starts listening for it a moment
+    // later (its effects run after this act), so wait for that rather than read at once.
+    await waitFor(() => expect(tips().filter((tip) => /₿\d/.test(tip))).toEqual([]));
     act(() => setPrivate(false));
   });
 
