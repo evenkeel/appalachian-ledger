@@ -41,7 +41,7 @@ function regroup(input: HTMLInputElement) {
 }
 
 /** A number box for money: right-aligned, numeric keyboard, commas added as you type. Works with or without `value`. */
-export function AmountInput({ onChange, onBlur, defaultValue, className, ...rest }: ComponentProps<"input">) {
+export function AmountInput({ onChange, onBlur, onFocus, defaultValue, className, ...rest }: ComponentProps<"input">) {
   return (
     <input
       {...rest}
@@ -52,6 +52,13 @@ export function AmountInput({ onChange, onBlur, defaultValue, className, ...rest
       onChange={(event: ChangeEvent<HTMLInputElement>) => {
         regroup(event.currentTarget);
         onChange?.(event);
+      }}
+      onFocus={(event) => {
+        // An amount already in the box (a suggested one, or one being corrected) is selected, so typing replaces it
+        // instead of running the new figure into the old one.
+        const input = event.currentTarget;
+        if (input.value) requestAnimationFrame(() => document.activeElement === input && input.select());
+        onFocus?.(event);
       }}
       onBlur={(event) => {
         // A value set by code (a suggested amount, say) is grouped once the box is left.

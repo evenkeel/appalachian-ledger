@@ -7,7 +7,8 @@ import { accountChoices } from "./accountChoices";
 import type { Anchor } from "./accountChoices";
 import type { PayeeRule, Preferences } from "../../lib/types";
 import type { Account, Category, Transaction } from "../../lib/types";
-import { btc, usd } from "../lib/format";
+import { LevelIcon } from "../design/icons";
+import { bitcoinFor, btc, cents, usd } from "../lib/format";
 import { EntryTable } from "./EntryTable";
 import { PayeeInput } from "./PayeeInput";
 import { BillEntry, BillList } from "./BillEntry";
@@ -44,7 +45,17 @@ const today = () => {
 };
 
 /** Every entry, newest first, with fast keyboard entry. Corrections never edit history. */
-export function Activity({ onChanged, go }: { onChanged?: () => void; go?: (route: Route) => void }) {
+export function Activity({
+  onChanged,
+  go,
+  bitcoinPerUsd,
+}: {
+  onChanged?: () => void;
+  go?: (route: Route) => void;
+  /** Today's quote, as bitcoin per $1: an expense being typed is shown in bitcoin before it is saved. */
+  bitcoinPerUsd?: string | null;
+}) {
+  const [typed, setTyped] = useState("");
   const [rows, setRows] = useState<Transaction[] | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -137,7 +148,10 @@ export function Activity({ onChanged, go }: { onChanged?: () => void; go?: (rout
     if (category == null || !choiceIds.has(category)) return;
     setCategoryId(String(category));
     if (kind === "expense") useAccount(rule?.account_id ?? known?.account_id ?? usual[String(category)]);
-    if (known && amount.current && !amount.current.value.trim()) amount.current.value = known.amount;
+    if (known && amount.current && !amount.current.value.trim()) {
+      amount.current.value = known.amount;
+      setTyped(known.amount);
+    }
   }
 
   // Bills and loans are set up here, and the list below shows them rather than entries.
@@ -174,6 +188,7 @@ export function Activity({ onChanged, go }: { onChanged?: () => void; go?: (rout
     setAnchor(null);
     setEditing(null);
     if (!keepKind) setKind("expense");
+    setTyped("");
     setFormKey((n) => n + 1);
     setTimeout(() => description.current?.focus(), 0);
   }
@@ -185,6 +200,13 @@ export function Activity({ onChanged, go }: { onChanged?: () => void; go?: (rout
   }
 
   const fromLabel = kind === "income" ? "Into" : kind === "expense" ? "Paid from" : "From";
+  // What the dollars being typed are in bitcoin right now. The saved entry is priced at its own date, not with this.
+  const typedClean = typed.replace(/[$,\s]/g, "");
+  const typedBitcoin =
+    kind === "expense" && sourceAccount?.currency === "USD" && bitcoinPerUsd && /^\d+(\.\d{1,2})?$/.test(typedClean) && cents(typedClean) > 0n
+      ? bitcoinFor(cents(typedClean), bitcoinPerUsd)
+      : null;
+  const preview = typedBitcoin !== null ? typedBitcoin.toString() : null;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -231,7 +253,13 @@ export function Activity({ onChanged, go }: { onChanged?: () => void; go?: (rout
       );
       let message = editing
         ? `Corrected “${saved.description}”. The original was reversed and replaced; nothing was edited in place.`
-        : `Saved “${saved.description}”${saved.kind === "expense" && saved.currency === "USD" && !saved.purchase_cost ? ". No bitcoin price was saved for that date; it will show as missing, never guessed" : ""}.`;
+        : saved.kind === "expense" && saved.currency === "USD"
+          ? saved.purchase_cost
+            ? `Saved “${saved.description}”: ${usd(saved.amount.replace("-", ""))}, which was ${btc(saved.purchase_cost.bitcoin)} at that day's price.`
+            : `Saved “${saved.description}”. No bitcoin price was saved for that date; it will show as missing, never guessed.`
+          : kind === "stack" && saved.destination_amount
+            ? `Saved “${saved.description}”: ${btc(saved.destination_amount)} stacked for ${usd(saved.amount.replace("-", ""))}.`
+            : `Saved “${saved.description}”.`;
       const text = String(body.description).trim();
       if (learning && remember && chosenCategory && text.length >= 2) {
         // The entry is already saved; a rule that fails to save must not undo it.
@@ -476,6 +504,7 @@ export function Activity({ onChanged, go }: { onChanged?: () => void; go?: (rout
             <AmountInput
               ref={amount}
               name="amount"
+              onInput={(event) => setTyped(event.currentTarget.value)}
               defaultValue={editing?.amount ?? ""}
               placeholder={sourceAccount?.currency === "BITCOIN" ? "0" : "0.00"}
               required
@@ -511,6 +540,11 @@ export function Activity({ onChanged, go }: { onChanged?: () => void; go?: (rout
                 Cancel <kbd>Esc</kbd>
               </button>
             )}
+            {preview !== null && (
+              <span className="sub num" aria-live="polite">
+                About <b className="btc">{btc(preview)}</b> at today&apos;s price
+              </span>
+            )}
             {learning && (
               <label className="check-line">
               <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} /> Always file this payee under{" "}
@@ -542,8 +576,9 @@ export function Activity({ onChanged, go }: { onChanged?: () => void; go?: (rout
           </p>
         )}
         {notice && (
-          <p className="sub" role="status" style={{ margin: 0 }}>
-            {notice}
+          <p className="sub saved-note" role="status" style={{ margin: 0 }}>
+            {LevelIcon.ok}
+            <span>{notice}</span>
           </p>
         )}
         {!planning && <div className="hint">

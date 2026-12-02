@@ -124,7 +124,7 @@ function Screens() {
             }}
           />
         ) : route === "activity" ? (
-          <Activity go={go} onChanged={changed} />
+          <Activity go={go} onChanged={changed} bitcoinPerUsd={price?.bitcoin_per_usd ?? null} />
         ) : route === "spending" ? (
           <Spending go={go} drill={drill} onDrill={setDrill} onChanged={changed} />
         ) : route === "bills" ? (

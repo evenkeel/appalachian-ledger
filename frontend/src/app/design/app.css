@@ -2291,3 +2291,21 @@ a.btn {
 .kv.tight div > span {
   white-space: nowrap;
 }
+.saved-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--ok);
+  border-radius: 8px;
+  background: var(--well);
+  color: var(--ink);
+}
+.saved-note > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ok);
+  margin-top: 2px;
+}

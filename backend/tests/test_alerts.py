@@ -192,6 +192,10 @@ def test_spend_pace_needs_both_twenty_percent_and_150_dollars():
     partial = pace("1200.00", "1000.00")
     partial["pace"]["current"]["USD"][18] = None
     assert "pace" not in lit(partial)  # a missing total is never treated as zero
+    # A ledger that began partway through last month has only part of it to compare against.
+    began_late = pace("1200.00", "1000.00")
+    began_late["pace"]["previous_from"] = "2026-10-12"
+    assert "pace" not in lit(began_late)
 
 
 def test_spend_pace_compares_against_the_last_day_of_a_shorter_month():

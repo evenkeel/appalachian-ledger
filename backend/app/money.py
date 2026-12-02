@@ -13,7 +13,7 @@ def decimal(value) -> Decimal:
     try:
         result = Decimal(value)
     except (InvalidOperation, TypeError):
-        raise ValueError("Invalid decimal") from None
+        raise ValueError("That amount is not a number. Type it like 12.50.") from None
     if not result.is_finite() or abs(result) > Decimal(LIMIT):
         raise ValueError("Decimal outside supported range")
     return result
