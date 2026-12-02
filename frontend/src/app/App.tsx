@@ -3,7 +3,7 @@ import { api } from "../lib/api";
 import { Accounts } from "./accounts/Accounts";
 import { Activity } from "./activity/Activity";
 import { Bills } from "./bills/Bills";
-import { AlertDrawer, AlertsButton, useAlerts } from "./dashboard/Alerts";
+import { AlertDrawer, AlertsButton, useAlerts, withUpdate } from "./dashboard/Alerts";
 import { Dashboard } from "./dashboard/Dashboard";
 import type { DashboardData } from "./dashboard/types";
 import { Lockup } from "./design/Logo";
@@ -15,6 +15,7 @@ import { useRoute } from "./lib/router";
 import { Retirement } from "./retirement/Retirement";
 import { SessionProvider, useSession } from "./lib/session";
 import { Settings } from "./settings/Settings";
+import { desktopBridge, useUpdateCheck } from "./settings/Updates";
 import { Shell } from "./shell/Shell";
 import type { PriceReading } from "./shell/Shell";
 import { SignIn } from "./shell/SignIn";
@@ -37,6 +38,9 @@ function Screens() {
   const onData = read;
   const alerts = useAlerts(phase === "ready");
   const refreshAlerts = alerts.refresh;
+  // The desktop app adds its own Update light beside the server's.
+  const update = useUpdateCheck(phase === "ready");
+  const lit = withUpdate(alerts.data, update, desktopBridge() !== null);
   // The top bar's price is read here too, so it is right on every screen and after any change.
   const refreshPrice = useCallback(() => {
     api<DashboardData>("/dashboard")
@@ -109,7 +113,7 @@ function Screens() {
           <Dashboard
             go={go}
             onData={onData}
-            alerts={alerts.data}
+            alerts={lit}
             onAlert={setDrawer}
             onChanged={() => void alerts.refresh()}
             payBill={payBill}
@@ -155,9 +159,9 @@ function Screens() {
           <Accounts go={go} onChanged={changed} />
         )}
       </Shell>
-      {drawer !== null && alerts.data && (
+      {drawer !== null && lit && (
         <AlertDrawer
-          data={alerts.data}
+          data={lit}
           open={drawer}
           onOpen={setDrawer}
           onClose={() => setDrawer(null)}

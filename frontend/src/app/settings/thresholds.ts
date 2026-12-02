@@ -1,7 +1,7 @@
 /* The alert thresholds as the owner edits them. Bounds mirror `Thresholds` in backend/app/alerts.py,
    so a value this file accepts is one the server accepts. */
 
-export const LIGHT_IDS = ["overdue", "cash", "card", "pace", "util", "allow", "price", "conv", "pay", "backup", "stack"] as const;
+export const LIGHT_IDS = ["overdue", "cash", "card", "pace", "util", "allow", "price", "pay", "backup", "stack"] as const;
 export type LightId = (typeof LIGHT_IDS)[number];
 export type Rule = { on: boolean } & { [field: string]: number | boolean };
 export type Thresholds = Record<LightId, Rule>;
@@ -87,15 +87,6 @@ export const SPECS: LightSpec[] = [
     ],
   },
   {
-    id: "conv",
-    name: "Missing price",
-    when: "Advisory as soon as one expense has no bitcoin price for its day.",
-    fields: [
-      { key: "caution_count", label: "Caution at", unit: "expenses", min: 1, max: 100_000 },
-      { key: "caution_age_days", label: "or one older than", unit: "days", min: 1, max: 3650 },
-    ],
-  },
-  {
     id: "pay",
     name: "Paycheck",
     when: "A paycheck you expect is late, short or has not come. Missing after a week is always a warning.",
@@ -114,7 +105,7 @@ export const SPECS: LightSpec[] = [
   },
   {
     id: "stack",
-    name: "No stack yet",
+    name: "Stack",
     when: "A month with income and no bitcoin bought.",
     fields: [{ key: "by_day", label: "Advisory from day", unit: "of the month", min: 1, max: 28 }],
   },
