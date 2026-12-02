@@ -135,10 +135,13 @@ export function Stack({ go }: { go: (route: Route, sub?: string) => void }) {
       <div className="grid2">
         <HeldPanel className="c5" data={data} months={months} range={range} />
         <RatePanel className="c7" stack={data.stack} month={data.month} months={months} range={range} />
-        <WalletsPanel className="c5" wallets={wallets} failed={"Wallets" in gaps} held={data.stack.held} go={go} />
+        {/* The list of buys runs long, so the shorter panels stack beside it instead of leaving a gap under the wallets. */}
+        <div className="c5 stack-side">
+          <WalletsPanel className="" wallets={wallets} failed={"Wallets" in gaps} held={data.stack.held} go={go} />
+          {price}
+          <CostOfLivingPanel className="grow" data={data} periods={spending.periods} rows={spending.transactions} onWhy={() => go("learn", "cost-of-living")} />
+        </div>
         <BuysPanel className="c7" buys={buys} failed={"Buys" in gaps} data={data} go={go} />
-        <CostOfLivingPanel className="c7" data={data} periods={spending.periods} rows={spending.transactions} onWhy={() => go("learn", "cost-of-living")} />
-        {price}
       </div>
     </div>
   );

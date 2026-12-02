@@ -2398,3 +2398,14 @@ a.btn {
     height: 28px;
   }
 }
+
+/* Stack: the shorter panels in one column beside the list of buys */
+.stack-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.stack-side > .grow {
+  flex: 1;
+}
