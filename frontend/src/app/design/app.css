@@ -2317,7 +2317,7 @@ a.btn {
 }
 .mstrip-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(196px, 1fr));
   gap: 0;
 }
 .mstrip-tile {
@@ -2381,18 +2381,25 @@ a.btn {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-@media (max-width: 720px) {
+/* Too narrow for four across: two rows of two, never three and one. */
+@media (max-width: 980px) {
   .mstrip-tiles {
     grid-template-columns: 1fr 1fr;
     gap: 10px 0;
   }
+  .mstrip-tile:nth-child(odd) {
+    border-left: 0;
+    padding-left: 0;
+  }
+}
+@media (max-width: 720px) {
   .mstrip-tile {
     grid-template-columns: minmax(0, 1fr);
     padding: 4px 10px;
   }
-  .mstrip-tile:nth-child(odd) {
-    border-left: 0;
-    padding-left: 0;
+  .mstrip-compare,
+  .mstrip-text .sub {
+    white-space: normal;
   }
   .mstrip-bars {
     height: 28px;
