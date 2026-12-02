@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reading } from "../test/fixture";
 import type { CashCard, DashboardData } from "./types";
@@ -71,7 +71,8 @@ describe("checking forecast with a card paid off in full", () => {
     expect(panel).toHaveTextContent("Bills and card payments are covered for 11 days");
     expect(panel).toHaveTextContent("Due before payday$320.00$280.00 of it to Visa");
     expect(panel).toHaveTextContent("Free after bills$40.39lowest on Nov 25");
-    expect(panel).toHaveTextContent("Visa's statement is paid in full on Nov 25: $100.00 already on the card, plus 2 bills charged to it before the statement closes.");
+    // The card's story is in its point on the chart, not in a paragraph under it.
+    expect(panel).not.toHaveTextContent("statement is paid in full");
     expect(panel).toHaveTextContent("1 bill paid from another account, such as savings, is not drawn here.");
   });
 
@@ -123,18 +124,6 @@ describe("checking forecast with a card paid off in full", () => {
     expect(titles).toContain("Expected: Tips about $3,100.00 on Dec 1. The amount varies. Not recorded yet. Checking after: $3,140.39.");
   });
 
-  it("says when what was bought after the statement closed waits for a later due date", () => {
-    // Paid before the due date, then bought a desk: it is on the card but not on this statement.
-    const data = withCard(false);
-    data.cash_ahead.cards = [{ ...visa, owed: "619.12", next_payment: { date: "2026-11-25", amount: "280.00" } }];
-    expect(show(data)).toHaveTextContent("$519.12 bought after the statement closed is due the month after.");
-    cleanup();
-    const nothing = withCard(false);
-    nothing.cash_ahead.events = nothing.cash_ahead.events.filter((event) => event.kind !== "card");
-    nothing.cash_ahead.cards = [{ ...visa, owed: "519.12", next_payment: null }];
-    expect(show(nothing)).toHaveTextContent("Visa has nothing due in these 30 days. $519.12 bought after the statement closed is due on a later statement.");
-  });
-
   it("leaves a card to the bill that pays it down, and names that bill on the chart", () => {
     const data = withCard(false);
     data.cash_ahead.events[1] = { kind: "bill", date: "2026-11-25", name: "Visa payment", amount: "150.00", balance_after: "170.39", overdue: false, bill_id: 6, account_id: 10 };
@@ -142,7 +131,6 @@ describe("checking forecast with a card paid off in full", () => {
     const panel = show(data);
     expect(within(panel).getByRole("img")).toHaveTextContent("Visa payment $150.00 · Nov 25");
     expect(panel).toHaveTextContent("$150.00 of it to Visa");
-    expect(panel).toHaveTextContent("Visa owes $8,000.00. Your Visa payment bill pays it down, so that bill is what is drawn, not a payment in full. 1 bill charged to the card adds to what it owes.");
   });
 
   it("asks for the due day of a card that has none, and saves it without touching the limit", async () => {
