@@ -828,16 +828,21 @@ def pace_series(db, start, end):
     return series, expenses, missing
 
 
-def pace(db, today):
+def pace(db, today, first_entry=None):
     first = today.replace(day=1)
     current, _, missing = pace_series(db, first, today)
     last_month_end = first - timedelta(days=1)
-    previous, previous_count, _ = pace_series(db, last_month_end.replace(day=1), last_month_end)
+    last_month_start = last_month_end.replace(day=1)
+    previous, previous_count, _ = pace_series(db, last_month_start, last_month_end)
+    # A ledger that began partway through last month has no record of that month's first days.
+    # The two months then cover different days, so they are shown but never compared.
+    partial = first_entry is not None and str(last_month_start) < first_entry <= str(last_month_end)
     return {
         "day": today.day,
         "days_in_month": calendar.monthrange(today.year, today.month)[1],
         "current": current,
         "previous": previous if previous_count else None,
+        "previous_from": first_entry if partial and previous_count else None,
         "missing_conversions": missing,
     }
 
@@ -936,7 +941,7 @@ def read_all(db, today):
         "cash_ahead": cash,
         "bills": bills_section(db, today, quote["usd_per_btc"] if quote else None),
         "stack": holdings,
-        "pace": pace(db, today),
+        "pace": pace(db, today, first_entry),
         "debt": debt(db, today),
         "budgets": budgets(db, today),
         "setup": setup(db, cash["status"] != "needs_account", holdings["status"] == "ready"),

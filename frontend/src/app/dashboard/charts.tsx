@@ -1,8 +1,9 @@
 /* Hand-built SVG charts. Numbers are used for coordinates only; every label and
    title is formatted from the exact decimal string the API returned. */
-import { useId } from "react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
-import { btc, btcShort, coordinate, daysBetween, longMonth, monthName, monthYear, plural, shortDate, usd } from "../lib/format";
+import { Scrub } from "../design/timeline";
+import { btc, btcShort, coordinate, daysBetween, longMonth, monthName, monthYear, plural, shortDate, usd, usdWhole } from "../lib/format";
 import type { Lens } from "../lib/session";
 import { Tip } from "../lib/privacy";
 import { useSize } from "../lib/useSize";
@@ -380,7 +381,7 @@ export function StackTape({ stack }: { stack: DashboardData["stack"] }) {
             major = Math.round(v / step) % 2 === 0;
           if (ty < 8 || ty > H - 4) continue;
           ticks.push(<line key={`t${v}`} x1={W - (major ? 14 : 8)} x2={W} y1={ty} y2={ty} stroke="var(--ink-3)" />);
-          if (major && Math.abs(ty - H / 2) > 11 && v >= 0)
+          if (major && Math.abs(ty - H / 2) > 16 && v >= 0)
             ticks.push(
               <text key={`n${v}`} className="private" x={W - 18} y={ty + 3.5} textAnchor="end">
                 {btcShort(v)}
@@ -416,7 +417,7 @@ function niceSpan(value: number) {
 export function StackSpark({ history }: { history: DashboardData["stack"]["history"] }) {
   if (history.length < 2) return null;
   return (
-    <Frame height={42} label={`Bitcoin held by month, ${monthYear(history[0].month)} to ${monthYear(history[history.length - 1].month)}.`}>
+    <Frame height={58} label={`Bitcoin held by month, ${monthYear(history[0].month)} to ${monthYear(history[history.length - 1].month)}.`}>
       {(W, H) => {
         const values = history.map((point) => coordinate(point.held));
         const lo = Math.min(...values),
@@ -451,7 +452,7 @@ export function StackRateBars({ rates }: { rates: DashboardData["stack"]["rates"
   const known = rates.filter((point) => point.rate !== null);
   if (!known.length) return null;
   return (
-    <Frame height={50} label={`Stack rate by month. ${known.map((p) => `${monthYear(p.month)} ${p.rate}%`).join(", ")}.`}>
+    <Frame height={62} label={`Stack rate by month. ${known.map((p) => `${monthYear(p.month)} ${p.rate}%`).join(", ")}.`}>
       {(W, H) => {
         const n = rates.length;
         const top = Math.max(...known.map((p) => Number(p.rate)), 1) * 1.1;
@@ -489,79 +490,167 @@ export function StackRateBars({ rates }: { rates: DashboardData["stack"]["rates"
   );
 }
 
-/** Spend pace: cumulative spending this month against the same days last month. */
+/** Round steps for a scale that starts at zero: at most `most` lines, none at zero. */
+export function niceTicks(high: number, most = 4) {
+  if (!(high > 0)) return [];
+  const rough = high / most,
+    power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((value) => value >= rough) ?? 10 * power;
+  const ticks: number[] = [];
+  for (let value = step; value <= high * 1.0001; value += step) ticks.push(value);
+  return ticks;
+}
+
+/** Spend pace: cumulative spending this month against the same days last month. Point at a day to read both. */
 export function PaceChart({ pace, lens, month }: { pace: DashboardData["pace"]; lens: Lens; month: string }) {
+  const uid = useId().replace(/:/g, "");
+  const [at, setAt] = useState<number | null>(null);
   const format = lens === "USD" ? usd : btc;
+  const round = (value: number) => (lens === "USD" ? usdWhole(value.toFixed(2)) : `₿${btcShort(value)}`);
+  // Last month's line starts where the records do: days before the ledger began are unknown, not zero.
+  const from = pace.previous_from ? Number(pace.previous_from.slice(8)) : 1;
   const current = pace.current[lens],
-    previous = pace.previous?.[lens] ?? null;
+    previous = pace.previous?.[lens].map((value, index) => (index + 1 < from ? null : value)) ?? null;
   const last = [...current].reverse().find((value) => value !== null) ?? null;
-  const prior = monthName(shift(month, -1));
+  const priorMonth = shift(month, -1),
+    prior = monthName(priorMonth),
+    now = monthName(month);
+  const n = Math.max(28, pace.days_in_month, previous?.length ?? 0);
+  const all = [...current, ...(previous ?? [])].filter((v): v is string => v !== null).map(Number);
+  const hi = Math.max(1, ...all) * 1.1;
+  const ticks = niceTicks(hi / 1.1);
+  const pad = { l: Math.max(34, Math.max(0, ...ticks.map((tick) => round(tick).length)) * 6.1 + 10), r: 6, t: 18, b: 20 };
+  const reading = (index: number) => {
+    const mine = current[index] ?? null,
+      theirs = previous?.[index] ?? null;
+    const parts = [
+      index < pace.day ? `${now} ${index + 1}: ${mine !== null ? `${format(mine)} so far` : "no saved bitcoin price"}` : `${now} ${index + 1}: not here yet`,
+      theirs !== null ? `${prior} ${index + 1}: ${format(theirs)}` : "",
+    ];
+    return parts.filter(Boolean).join(" · ");
+  };
   return (
-    <Frame
+    <Scrub
+      label={`Cumulative spending by day, ${longMonth(month)}${previous ? ` against ${longMonth(priorMonth)}` : ""}. Arrow keys read each day.`}
+      count={n}
+      at={at}
+      onAt={setAt}
+      text={reading}
+      left={pad.l}
+      right={pad.r}
       className="grow-chart"
-      style={{ flex: 1, minHeight: 118 }}
-      label={`Cumulative spending this month: ${format(last)} through day ${pace.day}.`}
+      style={{ flex: 1, minHeight: 176 }}
     >
-      {(W, H) => {
-        const pad = { l: 4, r: 4, t: 12, b: 18 },
-          n = 31;
-        const all = [...current, ...(previous ?? [])].filter((v): v is string => v !== null).map(Number);
-        const hi = Math.max(1, ...all) * 1.08;
-        const x = (d: number) => pad.l + ((d - 1) / (n - 1)) * (W - pad.l - pad.r);
-        const y = (v: number) => pad.t + (1 - v / hi) * (H - pad.t - pad.b);
-        const line = (series: (string | null)[]) => {
-          let pen = false;
-          return series
-            .map((value, i) => {
-              if (value === null) {
-                pen = false;
-                return "";
-              }
-              const segment = `${pen ? "L" : "M"}${x(i + 1)},${y(Number(value))}`;
-              pen = true;
-              return segment;
-            })
-            .join("");
-        };
-        const colour = lens === "USD" ? "var(--usd)" : "var(--btc)";
-        const end = previous?.[previous.length - 1] ?? null;
-        return (
-          <>
-            <line x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} stroke="var(--bezel)" />
-            {previous && (
-              <>
-                <path d={line(previous)} fill="none" stroke="var(--ink-3)" strokeWidth="1.5" strokeDasharray="2 3" />
-                {end !== null && (
-                  <text x={W - pad.r} y={y(Number(end)) - 5} textAnchor="end">
-                    {prior} {format(end)}
+      <Frame style={{ flex: 1, minHeight: 176 }} label={`Cumulative spending this month: ${format(last)} through day ${pace.day}.`}>
+        {(W, H) => {
+          const x = (d: number) => pad.l + ((d - 1) / (n - 1)) * (W - pad.l - pad.r);
+          const y = (v: number) => pad.t + (1 - v / hi) * (H - pad.t - pad.b);
+          const floor = H - pad.b;
+          const line = (series: (string | null)[]) => {
+            let pen = false;
+            return series
+              .map((value, i) => {
+                if (value === null) {
+                  pen = false;
+                  return "";
+                }
+                const segment = `${pen ? "L" : "M"}${x(i + 1).toFixed(1)},${y(Number(value)).toFixed(1)}`;
+                pen = true;
+                return segment;
+              })
+              .join("");
+          };
+          const colour = lens === "USD" ? "var(--usd)" : "var(--btc)";
+          const end = previous?.[previous.length - 1] ?? null;
+          // The filled part stops where the line does, so a missing price is never painted over.
+          const solid = current.findIndex((value) => value === null);
+          const filled = (solid === -1 ? current : current.slice(0, solid)).slice(0, pace.day);
+          const area = filled.length ? `${line(filled)}V${floor}H${x(1).toFixed(1)}Z` : "";
+          const mine = current[pace.day - 1] ?? null,
+            theirs = pace.previous_from ? null : (previous?.[Math.min(pace.day, previous.length) - 1] ?? null);
+          const tx = x(pace.day);
+          const gap = mine !== null && theirs !== null ? Math.abs(y(Number(mine)) - y(Number(theirs))) : 0;
+          const marks = [1, 8, 15, 22, 29].filter((d) => d <= n && Math.abs(d - pace.day) >= 3);
+          const mark = at === null ? null : Math.min(at, n - 1);
+          const markMine = mark !== null && mark < pace.day ? (current[mark] ?? null) : null,
+            markTheirs = mark !== null ? (previous?.[mark] ?? null) : null;
+          const readX = mark !== null ? x(mark + 1) : 0,
+            flip = readX > W * 0.6;
+          return (
+            <>
+              <defs>
+                <linearGradient id={`${uid}-fill`} x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0" stopColor={colour} stopOpacity="0.28" />
+                  <stop offset="1" stopColor={colour} stopOpacity="0.03" />
+                </linearGradient>
+              </defs>
+              {ticks.map((tick) => (
+                <g key={tick}>
+                  <line x1={pad.l} x2={W - pad.r} y1={y(tick)} y2={y(tick)} stroke="var(--hairline)" />
+                  <text x={pad.l - 6} y={y(tick) + 3.5} textAnchor="end">
+                    {round(tick)}
                   </text>
-                )}
-              </>
-            )}
-            <line x1={x(pace.day)} x2={x(pace.day)} y1={pad.t} y2={H - pad.b} stroke="var(--hairline)" />
-            <path d={line(current)} fill="none" stroke={colour} strokeWidth="2.2" strokeLinejoin="round" />
-            {last !== null && <circle cx={x(pace.day)} cy={y(Number(last))} r="4" fill={colour} />}
-            {current.map(
-              (value, i) =>
-                value !== null && (
-                  <circle key={i} cx={x(i + 1)} cy={y(Number(value))} r="6" fill="transparent">
-                    <title>{`Day ${i + 1}: ${format(value)} so far${previous?.[i] != null ? `; ${longMonth(shift(month, -1))} ${format(previous[i])}` : ""}`}</title>
-                  </circle>
-                ),
-            )}
-            <text x={x(1)} y={H - 4}>
-              1
-            </text>
-            <text x={x(pace.day)} y={H - 4} textAnchor="middle" className="lbl">
-              Today
-            </text>
-            <text x={x(31)} y={H - 4} textAnchor="end">
-              31
-            </text>
-          </>
-        );
-      }}
-    </Frame>
+                </g>
+              ))}
+              <line x1={pad.l} x2={W - pad.r} y1={floor} y2={floor} stroke="var(--bezel)" />
+              {previous && (
+                <>
+                  <path d={line(previous)} fill="none" stroke="var(--ink-3)" strokeWidth="1.5" strokeDasharray="2 3" />
+                  {end !== null && (
+                    <text x={W - pad.r} y={y(Number(end)) - 6} textAnchor="end" className="lbl">
+                      {prior} {format(end)}
+                    </text>
+                  )}
+                </>
+              )}
+              {area && <path d={area} fill={`url(#${uid}-fill)`} />}
+              <line x1={tx} x2={tx} y1={pad.t} y2={floor} stroke="var(--hairline)" />
+              {/* Today, the two months are this far apart. */}
+              {gap > 8 && <line x1={tx} x2={tx} y1={y(Number(mine))} y2={y(Number(theirs))} stroke="var(--ink-2)" strokeWidth="1.5" strokeDasharray="1 3" strokeLinecap="round" />}
+              <path d={line(current)} fill="none" stroke={colour} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
+              {theirs !== null && <circle cx={tx} cy={y(Number(theirs))} r="3" fill="var(--panel)" stroke="var(--ink-3)" strokeWidth="1.5" />}
+              {last !== null && <circle cx={tx} cy={y(Number(last))} r="4.5" fill={colour} stroke="var(--panel)" strokeWidth="1.5" />}
+              {current.map(
+                (value, i) =>
+                  value !== null && (
+                    <circle key={i} cx={x(i + 1)} cy={y(Number(value))} r="6" fill="transparent">
+                      <title>{`Day ${i + 1}: ${format(value)} so far${previous?.[i] != null ? `; ${longMonth(priorMonth)} ${format(previous[i])}` : ""}`}</title>
+                    </circle>
+                  ),
+              )}
+              {marks.map((d) => (
+                <text key={d} x={x(d)} y={H - 5} textAnchor={d === 1 ? "start" : "middle"}>
+                  {d === 1 ? `${now} 1` : d}
+                </text>
+              ))}
+              <text x={Math.max(pad.l + 14, Math.min(W - pad.r - 14, tx))} y={H - 5} textAnchor="middle" className="lbl" style={{ fontWeight: 700 }}>
+                Today
+              </text>
+              {mark !== null && (
+                <>
+                  <line x1={readX} x2={readX} y1={pad.t - 4} y2={floor} stroke="var(--ink-2)" />
+                  {markTheirs !== null && <circle cx={readX} cy={y(Number(markTheirs))} r="3.5" fill="var(--ink-3)" stroke="var(--panel)" strokeWidth="1.5" />}
+                  {markMine !== null && <circle cx={readX} cy={y(Number(markMine))} r="4" fill={colour} stroke="var(--panel)" strokeWidth="1.5" />}
+                  <text x={flip ? readX - 7 : readX + 7} y={10} textAnchor={flip ? "end" : "start"} className="lbl pace-read">
+                    {markMine !== null && (
+                      <tspan style={{ fill: colour, fontWeight: 700 }}>
+                        {now} {mark + 1} {format(markMine)}
+                      </tspan>
+                    )}
+                    {markTheirs !== null && (
+                      <tspan dx={markMine !== null ? 8 : 0}>
+                        {prior} {mark + 1} {format(markTheirs)}
+                      </tspan>
+                    )}
+                    {markMine === null && markTheirs === null && <tspan>Day {mark + 1}</tspan>}
+                  </text>
+                </>
+              )}
+            </>
+          );
+        }}
+      </Frame>
+    </Scrub>
   );
 }
 

@@ -3,16 +3,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent, ReactNode } from "react";
 import { api } from "../../lib/api";
-import { analyzeSpending } from "../../lib/spendingAnalysis";
+import { analyzeSpending, transactionAmount } from "../../lib/spendingAnalysis";
 import type { SpendingAnalysis } from "../../lib/spendingAnalysis";
 import type { Category, Report, Transaction } from "../../lib/types";
 import { Scrub, axisLabels, monthsBetween, RangeControl, useRange } from "../design/timeline";
 import type { Span } from "../design/timeline";
-import { btc, cents, fromCents, longMonth, monthName, monthYear, plural, shortMonthYear, usd, usdWhole } from "../lib/format";
+import { addDays, bitcoinFor, btc, cents, daysBetween, fromCents, longMonth, monthName, monthYear, plural, shortDate, shortMonthYear, usd, usdWhole } from "../lib/format";
 import type { Lens } from "../lib/session";
 import { measureText, useFontsReady } from "../lib/measureText";
 import { useSize } from "../lib/useSize";
-import { Frame, NO_LAYOUT, shift } from "./charts";
+import { Frame, NO_LAYOUT, niceTicks, shift } from "./charts";
 import { PART_GAP, layoutFlow } from "./flowLayout";
 import type { FlowPlaced } from "./flowLayout";
 import { Collecting, Panel } from "./panels";
@@ -57,8 +57,10 @@ export function useSpendingData(data: DashboardData | null): SpendingData {
     const start = first && (first.endsWith("-01") ? first.slice(0, 7) : shift(first.slice(0, 7), 1));
     (async () => {
       try {
+        // Until two full months exist, Cost of living reads every day on record, so the rows start at the first entry.
+        const young = first && (!start || start >= previous) && first < `${previous}-01`;
         const [rows, cats, monthReport] = await Promise.all([
-          api<Transaction[]>(`/transactions?start=${previous}-01`),
+          api<Transaction[]>(`/transactions?start=${young ? first : `${previous}-01`}`),
           api<Category[]>("/categories"),
           api<Report>(`/reports?month=${month}&months=1&denomination=USD`),
         ]);
@@ -129,12 +131,15 @@ export function CostOfLivingPanel({
   className,
   data,
   periods,
+  rows,
   onWhy,
   span,
 }: {
   className?: string;
   data: DashboardData;
   periods: Period[];
+  /** Recent entries, read day by day until two full months exist. */
+  rows?: Transaction[];
   onWhy: () => void;
   /** The span to open on, where the history can fill it. Without one: everything, up to five years. */
   span?: Span;
@@ -155,20 +160,7 @@ export function CostOfLivingPanel({
   const spent = (p: Period) => p.usd !== null && cents(p.usd) > 0n;
   const priced = (p: Period) => spent(p) && p.bitcoin !== null && p.missing_bitcoin === 0;
   if (calendar.filter(spent).length < 2 || calendar.filter(priced).length < 2)
-    return (
-      <Collecting
-        className={className}
-        name={name}
-        plain={plain}
-        have={data.days_of_history}
-        need={60}
-        note={
-          calendar.filter(spent).length >= 2
-            ? "Two full months are recorded, but their expenses have no saved bitcoin prices yet. Choose a price source to price them."
-            : "Needs two full months and a price source."
-        }
-      />
-    );
+    return <EarlyCost className={className} data={data} rows={rows ?? []} onWhy={onWhy} unpriced={calendar.filter(spent).length >= 2} />;
   const control = <RangeControl label={name} range={range} months={calendar.map((p) => p.period)} />;
   const shown = calendar.slice(range.start, range.end);
   // The span starts at its first month that is priced in both units; every month after it is compared with that one.
@@ -407,6 +399,189 @@ export function CostOfLivingPanel({
   );
 }
 
+/** The day two full months will be on record: the month-by-month comparison starts then. */
+export function monthlyReady(first: string) {
+  const start = first.endsWith("-01") ? first.slice(0, 7) : shift(first.slice(0, 7), 1);
+  return `${shift(start, 2)}-01`;
+}
+
+/** Cost of living before two full months exist: every day on record, in both units, from the first expense. */
+function EarlyCost({ className, data, rows, onWhy, unpriced }: { className?: string; data: DashboardData; rows: Transaction[]; onWhy: () => void; unpriced: boolean }) {
+  const name = "Cost of living",
+    plain = "the same life, priced two ways";
+  const [at, setAt] = useState<number | null>(null);
+  const first = data.first_entry_date;
+  const ready = first ? monthlyReady(first) : null;
+  const total = first && ready ? Math.max(1, daysBetween(first, ready)) : 60;
+  const waiting = (
+    <div className="wait" style={{ marginTop: "auto" }}>
+      <div className="sub">
+        {unpriced ? (
+          <>The month-by-month chart needs two full months with saved bitcoin prices.</>
+        ) : ready ? (
+          <>
+            The month-by-month chart starts <b className="num">{shortDate(ready)}</b>, once two full months are on record.
+          </>
+        ) : (
+          <>The month-by-month chart starts once two full months are on record.</>
+        )}
+      </div>
+      {!unpriced && (
+        <div className="meter" role="img" aria-label={`${Math.min(data.days_of_history, total)} of ${total} days collected`}>
+          <i style={{ width: `${Math.min(100, (data.days_of_history / total) * 100)}%` }} />
+        </div>
+      )}
+    </div>
+  );
+  const expenses = rows.filter((row) => row.kind === "expense" && row.date <= data.today);
+  const priced = expenses.filter((row) => transactionAmount(row, "USD") !== null && transactionAmount(row, "BITCOIN") !== null);
+  const left = expenses.length - priced.length;
+  if (!priced.length)
+    return (
+      <Panel className={className} name={name} plain={plain} link={{ label: "Why", onClick: onWhy }}>
+        <div className="lead">Every expense is priced twice: in dollars, and in bitcoin at that day&apos;s price.</div>
+        <div className="sub">
+          {expenses.length
+            ? `${plural(expenses.length, "expense")} on record, but none has a saved bitcoin price yet. Once the price source has that day, the bitcoin side fills in.`
+            : "Record your first expense and both figures start here. Over months, this is where you see what your life costs in each kind of money."}
+        </div>
+        {waiting}
+      </Panel>
+    );
+  const start = priced.reduce((earliest, row) => (row.date < earliest ? row.date : earliest), priced[0].date);
+  const n = daysBetween(start, data.today) + 1;
+  const perDay = Array.from({ length: n }, () => ({ usd: 0n, btc: 0n }));
+  for (const row of priced) {
+    const day = perDay[daysBetween(start, row.date)];
+    day.usd += transactionAmount(row, "USD")!;
+    day.btc += transactionAmount(row, "BITCOIN")!;
+  }
+  let runUsd = 0n,
+    runBtc = 0n;
+  const running = perDay.map((day) => ({ usd: (runUsd += day.usd), btc: (runBtc += day.btc) }));
+  const end = running[n - 1];
+  // The first day with spending sets how the two sides line up: a dollar there is that many bitcoin.
+  const opening = perDay.find((day) => day.usd > 0n && day.btc > 0n)!;
+  const perCent = Number(opening.btc) / Number(opening.usd);
+  // The same dollars at today's price: an estimate from the current quote, for the comparison only.
+  const today = data.price ? bitcoinFor(end.usd, data.price.bitcoin_per_usd) : null;
+  const drift = today !== null && end.btc > 0n ? (Number(today) / Number(end.btc) - 1) * 100 : null;
+  const days = BigInt(n);
+  const active = at === null ? null : Math.min(at, n - 1);
+  const shown = running[active ?? n - 1];
+  const reading = (index: number) => `${shortDate(addDays(start, index))}: ${usd(fromCents(running[index].usd))} in dollars, ${btc(running[index].btc.toString())} in bitcoin, since ${shortDate(start)}`;
+  const usdTicks = niceTicks(Number(end.usd) / 100, 3);
+  const pad = {
+    l: Math.max(40, Math.max(0, ...usdTicks.map((tick) => dollarsWhole(tick).length)) * 6.1 + 12),
+    r: Math.max(46, Math.max(0, ...usdTicks.map((tick) => roundBitcoin(tick * 100 * perCent).length)) * 6.1 + 12),
+    t: 22,
+    b: 20,
+  };
+  return (
+    <Panel className={className} name={name} plain={plain} link={{ label: "Why", onClick: onWhy }}>
+      <div className="lead">
+        Since {shortDate(start)}, your life has cost <b className="num">{usd(fromCents(end.usd))}</b>, or <b className="num btc">{btc(end.btc.toString())}</b> at each day&apos;s price.
+      </div>
+      {n >= 2 && (
+        <Scrub label={`Running cost of living by day since ${shortDate(start)}, in dollars and in bitcoin. Arrow keys read each day.`} count={n} at={active} onAt={setAt} text={reading} left={pad.l} right={pad.r} style={{ flex: 1, minHeight: 150 }}>
+          <Frame
+            style={{ flex: 1, minHeight: 150 }}
+            label={`Running cost of living since ${shortDate(start)}: ${usd(fromCents(end.usd))} in dollars, ${btc(end.btc.toString())} in bitcoin at each day's price.`}
+          >
+            {(W, H) => {
+              // One scale for both: the bitcoin side is the dollar side at the first day's price, so a gap between the lines is the price moving.
+              const high = Math.max(Number(end.usd), Number(end.btc) / perCent, 1) * 1.1;
+              const x = (i: number) => pad.l + (n > 1 ? i / (n - 1) : 0) * (W - pad.l - pad.r);
+              const y = (centsValue: number) => pad.t + (1 - centsValue / high) * (H - pad.t - pad.b);
+              const floor = H - pad.b;
+              const path = (value: (point: { usd: bigint; btc: bigint }) => number) => running.map((point, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(value(point)).toFixed(1)}`).join("");
+              const usdLine = path((point) => Number(point.usd)),
+                btcLine = path((point) => Number(point.btc) / perCent);
+              const step = n <= 10 ? 1 : n <= 24 ? 7 : 14;
+              const labels = Array.from({ length: n }, (_, i) => i).filter((i) => i % step === 0 && n - 1 - i >= step * 0.6);
+              const mark = active;
+              return (
+                <>
+                  {usdTicks.map((tick) => (
+                    <g key={tick}>
+                      <line x1={pad.l} x2={W - pad.r} y1={y(tick * 100)} y2={y(tick * 100)} stroke="var(--hairline)" />
+                      <text x={pad.l - 6} y={y(tick * 100) + 3.5} textAnchor="end" style={{ fill: "var(--usd)" }}>
+                        {dollarsWhole(tick)}
+                      </text>
+                      <text x={W - pad.r + 6} y={y(tick * 100) + 3.5} style={{ fill: "var(--btc)" }}>
+                        {roundBitcoin(tick * 100 * perCent)}
+                      </text>
+                    </g>
+                  ))}
+                  <line x1={pad.l} x2={W - pad.r} y1={floor} y2={floor} stroke="var(--bezel)" />
+                  <text x={pad.l - 6} y={9} textAnchor="end" style={{ fill: "var(--usd)", fontWeight: 700 }}>
+                    Dollars
+                  </text>
+                  <text x={W - pad.r + 6} y={9} style={{ fill: "var(--btc)", fontWeight: 700 }}>
+                    Bitcoin
+                  </text>
+                  <path d={`${btcLine}V${floor}H${x(0).toFixed(1)}Z`} fill="var(--btc-soft)" opacity="0.5" />
+                  <path d={usdLine} fill="none" stroke="var(--usd)" strokeWidth="2" strokeLinejoin="round" />
+                  <path d={btcLine} fill="none" stroke="var(--btc)" strokeWidth="2.4" strokeLinejoin="round" />
+                  {mark === null && (
+                    <>
+                      <circle cx={x(n - 1)} cy={y(Number(end.usd))} r="3.5" fill="var(--usd)" stroke="var(--panel)" strokeWidth="1.5" />
+                      <circle cx={x(n - 1)} cy={y(Number(end.btc) / perCent)} r="4" fill="var(--btc)" stroke="var(--panel)" strokeWidth="1.5" />
+                    </>
+                  )}
+                  {labels.map((i) => (
+                    <text key={i} x={x(i)} y={H - 5} textAnchor={i ? "middle" : "start"}>
+                      {shortDate(addDays(start, i))}
+                    </text>
+                  ))}
+                  <text x={x(n - 1)} y={H - 5} textAnchor="end" className="lbl" style={{ fontWeight: 700 }}>
+                    Today
+                  </text>
+                  {mark !== null && (
+                    <>
+                      <line x1={x(mark)} x2={x(mark)} y1={pad.t - 4} y2={floor} stroke="var(--ink-2)" />
+                      <circle cx={x(mark)} cy={y(Number(running[mark].usd))} r="3.5" fill="var(--usd)" stroke="var(--panel)" strokeWidth="1.5" />
+                      <circle cx={x(mark)} cy={y(Number(running[mark].btc) / perCent)} r="4" fill="var(--btc)" stroke="var(--panel)" strokeWidth="1.5" />
+                    </>
+                  )}
+                </>
+              );
+            }}
+          </Frame>
+        </Scrub>
+      )}
+      <div className="kv">
+        <div>
+          <span>{active === null ? "So far" : `Through ${shortDate(addDays(start, active))}`}</span>
+          <b className="num">{usd(fromCents(shown.usd))}</b>
+          <small className="num btc">{btc(shown.btc.toString())}</small>
+        </div>
+        <div>
+          <span>A day of your life</span>
+          <b className="num">{usd(fromCents(end.usd / days))}</b>
+          <small className="num btc">{btc((end.btc / days).toString())}</small>
+        </div>
+        {today !== null && drift !== null && (
+          <div>
+            <span>Same dollars today</span>
+            <b className="num btc">{btc(today.toString())}</b>
+            <small className="num">{Math.abs(drift) < 0.05 ? "the same as when paid" : `${Math.abs(drift).toFixed(1)}% ${drift < 0 ? "fewer" : "more"} than when paid`}</small>
+          </div>
+        )}
+      </div>
+      <div className="hint">
+        Each expense is priced in bitcoin on the day it was paid. Both lines are running totals on one scale, set by the first day&apos;s price, so a gap between them is the price of
+        bitcoin moving. It can go either way; this shows what happened.
+        {left > 0 && ` ${plural(left, "expense")} with no saved price ${left === 1 ? "is" : "are"} left out of both lines.`}
+      </div>
+      {waiting}
+    </Panel>
+  );
+}
+
+/** Whether a month's report has any income to draw a flow from. */
+export const hasIncome = (report: Report | null) => (report?.dual?.USD?.income_categories ?? []).some((row) => row.value !== null && Number(row.value) > 0);
+
 export function useAnalysis(spending: SpendingData, data: DashboardData, lens: Lens): SpendingAnalysis {
   return useMemo(
     () => analyzeSpending({ transactions: spending.transactions, categories: spending.categories, month: data.month, unit: lens, now: new Date(`${data.today}T12:00:00`) }),
@@ -435,8 +610,28 @@ export function BridgePanel({
   const prior = longMonth(analysis.previousMonth);
   const money = (value: bigint) => (lens === "USD" ? usd(fromCents(value)) : btc(value.toString()));
   const hadPrevious = analysis.previousRows.length > 0;
-  if (!hadPrevious)
-    return <Collecting className={className} name="Spending bridge" plain="what changed since last month" have={data.days_of_history} need={30} note="Needs spending in the previous month to compare against." />;
+  if (!hadPrevious) {
+    // The bridge sets the same days of two months side by side, so it starts on the day of the month the records began, a month on.
+    const first = data.first_entry_date;
+    const starts = first ? `${shift(first.slice(0, 7), 1)}-${String(Math.min(Number(first.slice(8)), 28)).padStart(2, "0")}` : null;
+    const need = first && starts ? Math.max(1, daysBetween(first, starts)) : 30;
+    const young = starts !== null && starts > data.today;
+    return (
+      <Collecting
+        className={className}
+        name="Spending bridge"
+        plain="what changed since last month"
+        have={young ? data.days_of_history : need}
+        need={need}
+        note={
+          young
+            ? `It sets the same days of two months side by side. Your records start ${shortDate(first!)}, so it fills in on ${shortDate(starts!)}.`
+            : `Nothing was spent in ${prior} 1–${analysis.previousCutoff}, so there is nothing to set this month against yet.`
+        }
+        ready={!young}
+      />
+    );
+  }
   const name = "Spending bridge",
     plain = `what changed since ${prior}`;
   if (analysis.current.value === null || analysis.previous.value === null) {
@@ -562,6 +757,7 @@ export function MoneyFlowPanel({
   month = data.month,
   control,
   loading,
+  standIn,
 }: {
   className?: string;
   data: DashboardData;
@@ -575,11 +771,13 @@ export function MoneyFlowPanel({
   /** The control that chooses the month, shown under the heading in every state. */
   control?: ReactNode;
   loading?: boolean;
+  /** Set when last month stands in because this month has no income yet. */
+  standIn?: boolean;
 }) {
   const current = month === data.month;
   const named = control ? monthYear(month) : longMonth(month);
   const name = "Money flow",
-    plain = `${named}'s income and where it went${current ? " · month so far" : ""}`;
+    plain = `${named}'s income and where it went${current ? " · month so far" : standIn ? ` · ${longMonth(data.month)} has no income yet` : ""}`;
   const flow = report?.dual?.[lens];
   const money = lens === "USD" ? usd : btc;
   const positive = (rows: { name: string; value: string | null }[] = []) => rows.filter((row): row is { name: string; value: string } => row.value !== null && Number(row.value) > 0);

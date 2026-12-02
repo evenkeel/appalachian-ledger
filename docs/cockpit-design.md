@@ -11,6 +11,18 @@ Changed in this draft: bills are **paid** or **destroyed** (cancelled, or paid o
 **Build status.** Every screen in this brief is built in the new interface: Dashboard, Transactions, Spending, Bills, Stack, Accounts, Retirement, Learn and Settings, with the setup checklist and the alert lights. Nothing in the new interface links to the previous one any more. The previous interface is still shipped at `/legacy.html` and its code is still in `frontend/src/components/`; removing it is the last step and has not been done. Measured: text and signal colours pass WCAG AA (4.5:1) on every surface in both themes, and every control is at least 44px tall at phone width. Not checked: the Docker image build (the production bundle itself was served and loaded).
 This document and the clickable prototype in [`docs/cockpit-prototype/`](cockpit-prototype/) are the whole of step 2.
 
+## December 2026 pass: no blank panels
+
+A review of the built dashboard found three ways a panel could sit empty or cramped, and changed them. This section is newer than the tables below; where they disagree, this is how it is built.
+
+- **Layout.** The top row is two wide charts of equal size: Checking forecast and Spend pace. Under them: Stack, Bills, and Cards & debt above Allowances. Then Cost of living beside Money flow, and Spending bridge beside Transactions.
+- **The month so far.** A row above the charts gives bitcoin stacked, stack rate, income and spending for the month, each beside last month, the average of the past twelve months and a bar for each of them. It shows once two of the four have something to say.
+- **Setup.** With no account the checklist still leads. After that, the steps left sit in one slim row and no panel gives up its place to them.
+- **Cost of living from the first expense.** Until two full months are on record it draws every day so far as two running totals, dollars and bitcoin at each day's price, on one scale set by the first day's price, and names the day the month-by-month chart starts. It never says "collecting data" over an empty box.
+- **The first days of a month.** Stack rate, Money flow and the Income summary show last month, labelled as last month, until this month has income.
+- **A ledger that began mid-month.** Last month is then only partly on record. Spend pace draws it from the day the records start and does not call either month ahead; its alert light stays off for that month (`pace.previous_from`). Spending bridge says the day it will fill in.
+- **Entry.** An expense being typed shows what it is in bitcoin at today's price, and the saved note gives the bitcoin it was priced at. A suggested amount is selected when the box is entered, so typing replaces it.
+
 ## See it first
 
 ```sh

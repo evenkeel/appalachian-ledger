@@ -5,9 +5,12 @@ import type { Route } from "../lib/router";
 import { useSession } from "../lib/session";
 import { Lights } from "./Alerts";
 import type { AlertsData } from "./Alerts";
-import { BridgePanel, MoneyFlowPanel, CostOfLivingPanel, useAnalysis, useSpendingData } from "./history";
+import type { Report } from "../../lib/types";
+import { BridgePanel, MoneyFlowPanel, CostOfLivingPanel, hasIncome, useAnalysis, useSpendingData } from "./history";
 import type { SpendingData } from "./history";
-import { BillsPanel, BudgetsPanel, CashAheadPanel, DebtPanel, PacePanel, Panel, SetupPanel, StackPanel } from "./panels";
+import { BillsPanel, BudgetsPanel, CashAheadPanel, DebtPanel, PacePanel, Panel, SetupPanel, SetupStrip, StackPanel } from "./panels";
+import { shift } from "./charts";
+import { MonthStrip } from "./MonthStrip";
 import { BillSheet, PaycheckSheet } from "./Sheets";
 import type { BillMode } from "./Sheets";
 import type { Flag } from "./panels";
@@ -161,19 +164,10 @@ export function Dashboard({
       )}
       {alerts && <Lights data={alerts} onOpen={(id) => onAlert?.(id)} />}
       <div className="panel">
-        {setupDone ? (
-          <CostOfLivingPanel className="c4" data={data} periods={spending.periods} onWhy={() => go("learn", "cost-of-living")} />
-        ) : (
-          <SetupPanel
-            className="c4"
-            data={data}
-            demoEnabled={demoEnabled} go={go}
-            onPaycheck={() => setPaycheck(true)}
-            onDemo={loadDemo}
-          />
-        )}
+        {!setupDone && <SetupStrip data={data} go={go} onPaycheck={() => setPaycheck(true)} />}
+        <MonthStrip data={data} periods={spending.periods} lens={lens} go={go} />
         <CashAheadPanel
-          className="c5"
+          className="c6"
           flag={flag("cash")}
           data={data}
           go={go}
@@ -183,19 +177,20 @@ export function Dashboard({
             onChanged?.();
           }}
         />
-        <StackPanel className="c3" flag={flag("stack")} data={data} go={go} />
-        <PacePanel className="c3" flag={flag("pace")} data={data} lens={lens} go={go} />
+        <PacePanel className="c6" flag={flag("pace")} data={data} lens={lens} go={go} />
+        <StackPanel className="c4" flag={flag("stack")} data={data} go={go} />
         <BillsPanel className="c5" flag={flag("bills")} data={data} go={go} gone={gone} onAct={(bill, mode) => setSheet({ bill, mode })} onStack={() => go("stack")} />
-        <div className="c4 col">
+        <div className="c3 col">
           <DebtPanel flag={flag("debt")} data={data} go={go} />
           <BudgetsPanel flag={flag("budgets")} data={data} go={go} />
         </div>
-        <div className="band">Month in detail</div>
-        <MonthDetail data={data} spending={spending} onDrill={(key) => onDrill?.(key)} go={go} />
-        <Panel className={setupDone ? "c12" : "c8"} name="Transactions" plain="latest entries" link={{ label: "All activity", onClick: () => go("activity") }}>
+        <div className="band">Where the money goes</div>
+        <CostOfLivingPanel className="c5" data={data} periods={spending.periods} rows={spending.transactions} onWhy={() => go("learn", "cost-of-living")} />
+        <MonthFlow data={data} spending={spending} onDrill={(key) => onDrill?.(key)} go={go} />
+        <MonthBridge data={data} spending={spending} onDrill={(key) => onDrill?.(key)} go={go} />
+        <Panel className="c7" name="Transactions" plain="latest entries" link={{ label: "All activity", onClick: () => go("activity") }}>
           {recent.length ? <EntryTable rows={recent.slice(0, 6)} account={false} /> : <div className="sub">Nothing recorded this month yet.</div>}
         </Panel>
-        {!setupDone && <CostOfLivingPanel className="c4" data={data} periods={spending.periods} onWhy={() => go("learn", "cost-of-living")} />}
       </div>
       {sheet && (
         <BillSheet
@@ -222,14 +217,42 @@ export function Dashboard({
   );
 }
 
-/** Money flow and Spending bridge share one spending analysis in the current lens. */
-function MonthDetail({ data, spending, go, onDrill }: { data: DashboardData; spending: SpendingData; go: (route: Route, sub?: string) => void; onDrill: (key: string) => void }) {
+type Detail = { data: DashboardData; spending: SpendingData; go: (route: Route, sub?: string) => void; onDrill: (key: string) => void };
+
+/** Money flow for this month. In the first days of a month, before any income, last month's stands in so the panel is never blank. */
+function MonthFlow({ data, spending, go, onDrill }: Detail) {
+  const { lens } = useSession();
+  const previous = shift(data.month, -1);
+  const waiting = spending.report !== null && !hasIncome(spending.report) && data.first_entry_date !== null && data.first_entry_date.slice(0, 7) <= previous;
+  const [earlier, setEarlier] = useState<Report | null>(null);
+  useEffect(() => {
+    if (!waiting) return setEarlier(null);
+    let alive = true;
+    api<Report>(`/reports?month=${previous}&months=1&denomination=USD`)
+      .then((report) => alive && setEarlier(report))
+      .catch(() => alive && setEarlier(null));
+    return () => {
+      alive = false;
+    };
+  }, [waiting, previous]);
+  const standIn = waiting && hasIncome(earlier);
+  return (
+    <MoneyFlowPanel
+      className="c7"
+      data={data}
+      report={standIn ? earlier : spending.report}
+      month={standIn ? previous : data.month}
+      standIn={standIn}
+      categories={spending.categories}
+      lens={lens}
+      onDrill={standIn ? () => go("spending") : onDrill}
+      onExplore={() => go("spending")}
+    />
+  );
+}
+
+function MonthBridge({ data, spending, go, onDrill }: Detail) {
   const { lens } = useSession();
   const analysis = useAnalysis(spending, data, lens);
-  return (
-    <>
-      <MoneyFlowPanel className="c7" data={data} report={spending.report} categories={spending.categories} lens={lens} onDrill={onDrill} onExplore={() => go("spending")} />
-      <BridgePanel className="c5" data={data} analysis={analysis} lens={lens} onDrill={onDrill} onExplore={() => go("spending")} />
-    </>
-  );
+  return <BridgePanel className="c5" data={data} analysis={analysis} lens={lens} onDrill={onDrill} onExplore={() => go("spending")} />;
 }

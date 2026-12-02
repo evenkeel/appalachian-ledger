@@ -128,6 +128,8 @@ export function Income({ go, onChanged }: { go: (route: Route, sub?: string) => 
   const month = data.months[data.months.length - 1];
   const year = data.months.slice(-12);
   const yearTotal = sum(year);
+  // Last month, for a month that has only just begun.
+  const before = data.months.length > 1 ? data.months[data.months.length - 2] : null;
   return (
     <div className="page">
       <h1>Income</h1>
@@ -149,9 +151,15 @@ export function Income({ go, onChanged }: { go: (route: Route, sub?: string) => 
               <span>{year.length < 12 ? `Last ${plural(year.length, "month")}` : "Last 12 months"}</span>
               <b className={`num${lens === "BITCOIN" ? " btc" : ""}`}>{money(lens, yearTotal)}</b>
             </div>
+            {before && (
+              <div>
+                <span>{longMonth(before.month)}</span>
+                <b className={`num${lens === "BITCOIN" ? " btc" : ""}`}>{money(lens, before)}</b>
+              </div>
+            )}
             <div>
-              <span>Saved in bitcoin this month</span>
-              <b className="num btc">{month.stack_rate === null ? "—" : `${month.stack_rate}%`}</b>
+              <span>{month.stack_rate === null && before?.stack_rate != null ? `Saved in bitcoin in ${longMonth(before.month)}` : "Saved in bitcoin this month"}</span>
+              <b className="num btc">{month.stack_rate !== null ? `${month.stack_rate}%` : before?.stack_rate != null ? `${before.stack_rate}%` : "—"}</b>
             </div>
           </div>
         </Panel>

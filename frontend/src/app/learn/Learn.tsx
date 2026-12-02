@@ -153,7 +153,7 @@ export function Learn({ go }: { go: (route: Route) => void }) {
               </p>
               <div className="lrn-figure">
                 {data ? (
-                  <CostOfLivingPanel data={data} periods={spending.periods} onWhy={() => (window.location.hash = learnHash("bitcoin-is-saving").slice(1))} />
+                  <CostOfLivingPanel data={data} periods={spending.periods} rows={spending.transactions} onWhy={() => (window.location.hash = learnHash("bitcoin-is-saving").slice(1))} />
                 ) : (
                   <div className="inst inop lrn-wait" aria-busy={!failed}>
                     <span className="inst-name">Cost of living</span>

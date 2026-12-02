@@ -109,6 +109,8 @@ export interface DashboardData {
     days_in_month: number;
     current: { USD: string[]; BITCOIN: (string | null)[] };
     previous: { USD: string[]; BITCOIN: (string | null)[] } | null;
+    /** The ledger's first date, when it began partway through the previous month. The months are then not compared. */
+    previous_from?: string | null;
     missing_conversions: number;
   };
   debt: {

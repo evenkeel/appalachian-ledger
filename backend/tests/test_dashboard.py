@@ -1166,6 +1166,23 @@ def test_a_chosen_price_provider_counts_as_a_price_source(owner):
 # ---------- Pace, debt and budgets ----------
 
 
+def test_pace_says_when_last_month_is_only_partly_on_record(owner):
+    opened = {
+        "name": "Checking",
+        "currency": "USD",
+        "opening_balance": "1000",
+        "kind": "checking",
+        "date": "2026-02-12",
+    }
+    checking = post(owner, "/accounts", opened)["id"]
+    transaction(owner, checking, amount="30.00", date="2026-02-20")
+    transaction(owner, checking, amount="50.00", date="2026-03-02")
+    # The ledger began on February 12, so February 1 to 11 is unknown rather than free of spending.
+    assert reading(date(2026, 3, 4))["pace"]["previous_from"] == "2026-02-12"
+    # A month later, the previous month is all there.
+    assert reading(date(2026, 4, 4))["pace"]["previous_from"] is None
+
+
 def test_pace_is_cumulative_and_unknown_from_the_first_missing_conversion(owner):
     checking = new_account(owner, amount="1000")
     wallet = new_account(owner, "Spending wallet", "BITCOIN", "500000", "bitcoin_wallet")
