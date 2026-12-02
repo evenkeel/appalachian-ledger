@@ -213,53 +213,6 @@ export function CashAheadPanel({
   const onlyCard = paidCards.size === 1 ? cash.cards.find((card) => paidCards.has(card.account_id))?.name : undefined;
   const waiting = cash.cards.filter((card) => card.plan === null);
   const limit = (card: CashCard) => data.debt.cards.find((row) => row.account_id === card.account_id)?.limit ?? null;
-  const notes = cash.cards.flatMap((card) => {
-    if (card.plan === "full") {
-      const first = cash.events.find((event) => event.kind === "card" && event.account_id === card.account_id);
-      // Bought after the statement closed: on the balance, but due a statement later.
-      const after = cents(card.owed) - (first ? cents(first.owed_now ?? "0") : 0n);
-      const later =
-        after > 0n ? (
-          <>
-            {" "}
-            <span className="num">{usd(fromCents(after))}</span> bought after the statement closed is due {first ? "the month after" : "on a later statement"}.
-          </>
-        ) : null;
-      // When the payment is simply today's balance, its label on the chart already says everything.
-      if (!first?.charged_count && !later) return [];
-      return [
-        <div key={card.account_id} className="hint">
-          {first?.charged_count ? (
-            <>
-              {card.name}'s statement is paid in full on {shortDate(first.date)}:{" "}
-              {cents(first.owed_now ?? "0") > 0n && <span className="num">{usd(first.owed_now)} already on the card, plus </span>}
-              {plural(first.charged_count, "bill")} charged to it before the statement closes.
-            </>
-          ) : first ? (
-            <>
-              {card.name}'s statement is paid in full on {shortDate(first.date)}: <span className="num">{usd(first.amount)}</span>.
-            </>
-          ) : (
-            <>{card.name} has nothing due in these 30 days.</>
-          )}
-          {later}
-        </div>,
-      ];
-    }
-    if (card.plan === "bill" && (card.charges.count > 0 || card.next_payment?.amount !== card.owed))
-      return [
-        <div key={card.account_id} className="hint">
-          {card.name} owes <span className="num">{usd(card.owed)}</span>. Your {card.paid_by} bill pays it down, so that bill is what is drawn, not a payment in full.
-          {card.charges.count > 0 && (
-            <>
-              {" "}
-              {plural(card.charges.count, "bill")} charged to the card {card.charges.count === 1 ? "adds" : "add"} to what it owes.
-            </>
-          )}
-        </div>,
-      ];
-    return [];
-  });
   return (
     <Panel className={className} flag={flag} name={FORECAST} plain={FORECAST_PLAIN} link={own ? undefined : { label: "Bills", onClick: () => go("bills") }}>
       <div className="split" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
@@ -339,7 +292,6 @@ export function CashAheadPanel({
           {estimates ? "Expected income, not recorded yet; amounts that vary are estimates" : "Planned paycheck, not recorded yet"}
         </span>
       </div>
-      {notes}
       {cash.other_bills > 0 && (
         <div className="hint">
           {plural(cash.other_bills, "bill")} paid from another account, such as savings, {cash.other_bills === 1 ? "is" : "are"} not drawn here.
