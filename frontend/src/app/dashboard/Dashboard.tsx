@@ -180,12 +180,12 @@ export function Dashboard({
         <PacePanel className="c6" flag={flag("pace")} data={data} lens={lens} go={go} />
         <StackPanel className="c4" flag={flag("stack")} data={data} go={go} />
         <BillsPanel className="c5" flag={flag("bills")} data={data} go={go} gone={gone} onAct={(bill, mode) => setSheet({ bill, mode })} onStack={() => go("stack")} />
-        <div className="c3 col">
+        <div className="c3 col mid-pair">
           <DebtPanel flag={flag("debt")} data={data} go={go} />
           <BudgetsPanel flag={flag("budgets")} data={data} go={go} />
         </div>
         <div className="band">Where the money goes</div>
-        <CostOfLivingPanel className="c5" data={data} periods={spending.periods} rows={spending.transactions} onWhy={() => go("learn", "cost-of-living")} />
+        <CostOfLivingPanel className="c5 mid-full" data={data} periods={spending.periods} rows={spending.transactions} onWhy={() => go("learn", "cost-of-living")} />
         <MonthFlow data={data} spending={spending} onDrill={(key) => onDrill?.(key)} go={go} />
         <MonthBridge data={data} spending={spending} onDrill={(key) => onDrill?.(key)} go={go} />
         <Panel className="c7" name="Transactions" plain="latest entries" link={{ label: "All activity", onClick: () => go("activity") }}>
@@ -254,5 +254,5 @@ function MonthFlow({ data, spending, go, onDrill }: Detail) {
 function MonthBridge({ data, spending, go, onDrill }: Detail) {
   const { lens } = useSession();
   const analysis = useAnalysis(spending, data, lens);
-  return <BridgePanel className="c5" data={data} analysis={analysis} lens={lens} onDrill={onDrill} onExplore={() => go("spending")} />;
+  return <BridgePanel className="c5 mid-full" data={data} analysis={analysis} lens={lens} onDrill={onDrill} onExplore={() => go("spending")} />;
 }

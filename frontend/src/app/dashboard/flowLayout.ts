@@ -68,13 +68,26 @@ const clamp = (value: number, low: number, high: number) => Math.max(low, Math.m
 /** Lay out one month of money: income on the left, a hub, and where it went on the right.
     Every label gets a slot tall enough for its own rows, so a thin ribbon never stacks its
     text on a neighbour's, and a name too long for its column is shortened with an ellipsis. */
-export function layoutFlow({ width, sources, dests, measure }: { width: number; sources: FlowItem[]; dests: FlowItem[]; measure: Measure }): FlowLayout {
+export function layoutFlow({
+  width,
+  sources,
+  dests,
+  measure,
+  minHeight = 0,
+}: {
+  width: number;
+  sources: FlowItem[];
+  dests: FlowItem[];
+  measure: Measure;
+  /** Room the drawing has been given. It grows to fill this, and never shrinks below what its labels need. */
+  minHeight?: number;
+}): FlowLayout {
   const narrow = width < 520;
   // Income labels always take two rows; the other side does too once there is no room for name and amount side by side.
   const sourceMin = sources.map(() => TWO_ROWS),
     destMin = dests.map(() => (narrow ? TWO_ROWS : ONE_ROW));
   const stacked = (mins: number[]) => sum(mins) + GAP * Math.max(0, mins.length - 1);
-  const height = Math.max(250, Math.max(stacked(sourceMin), stacked(destMin)) + PAD * 2 + 96);
+  const height = Math.max(250, minHeight, Math.max(stacked(sourceMin), stacked(destMin)) + PAD * 2 + 96);
   const total = Math.max(sum(sources.map((item) => item.size)), sum(dests.map((item) => item.size))) || 1;
 
   // The largest scale at which a column still fits once every slot is at least its label's height.

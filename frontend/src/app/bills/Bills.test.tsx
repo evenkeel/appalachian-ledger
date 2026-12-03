@@ -59,8 +59,14 @@ describe("bills", () => {
     expect(list.getByRole("button", { name: "Pay off Mortgage in full and destroy it" })).toBeInTheDocument();
     expect(list.getByRole("button", { name: "Destroy Streaming for good" })).toBeInTheDocument();
     const glance = screen.getByLabelText(/^At a glance/);
-    expect(glance).toHaveTextContent("Dollars in checking$4,812.40");
     expect(glance).toHaveTextContent("All bills, a month$2,707.35");
+    // Exactly twelve times the month, and the month in bitcoin at today's quote, rounded down.
+    expect(glance).toHaveTextContent("All bills, a year$32,488.20");
+    expect(glance).toHaveTextContent("₿2,279,588 at today's price");
+    // The rest of the panel is the same month split by category, largest first.
+    const shares = within(within(glance).getByRole("group", { name: "A month of bills, by category" })).getAllByRole("listitem");
+    expect(shares.length).toBeGreaterThan(1);
+    expect(shares[0]).toHaveTextContent(/%$/);
   });
 
   it("adds up what destroyed bills freed, exactly, and prices it in bitcoin at today's quote", async () => {

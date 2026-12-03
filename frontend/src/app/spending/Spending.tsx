@@ -188,7 +188,7 @@ function Loaded({ data, spending, go, drill, onDrill, onChanged }: { data: Dashb
           </p>
         )}
         <CostOfLivingPanel className="c7" data={data} periods={spending.periods} rows={spending.transactions} onWhy={() => go("learn", "cost-of-living")} />
-        <AllowancesPanel className="c5" month={data.month} elapsed={data.budgets.month_elapsed_percent} categories={spending.categories} onChanged={onChanged} />
+        <AllowancesPanel className="c5 mid-full" month={data.month} elapsed={data.budgets.month_elapsed_percent} categories={spending.categories} onChanged={onChanged} />
         <HistoryPanel className="c12" data={data} lens={lens} />
       </div>
     </div>
