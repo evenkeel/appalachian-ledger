@@ -60,7 +60,7 @@ try {
     await send("Emulation.setDeviceMetricsOverride", { width: shot.width, height: shot.height, deviceScaleFactor: shot.scale, mobile: false });
     await send("Page.navigate", { url: "about:blank" });
     await send("Page.navigate", { url: `${demo}#/${shot.route}` });
-    await sleep(3500);
+    await sleep(9000);
     // The pictures show the app itself; the page they sit on already says it is the demo.
     await run(`(() => {
       const style = document.createElement("style");
