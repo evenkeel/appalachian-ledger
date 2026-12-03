@@ -656,11 +656,13 @@ export function BridgePanel({
         </div>
       ) : (
         <Frame
-          height={22 + 24 * steps.length + 26}
+          className="fill"
+          style={{ flex: 1, minHeight: 22 + 24 * steps.length + 26 }}
           label={`Change from ${prior} to ${longMonth(analysis.month)} over the same days, by category. Total ${money(analysis.current.value - analysis.previous.value)}.`}
         >
-          {(W) => {
-            const rowH = 24,
+          {(W, H) => {
+            // Rows share the height the panel gives, up to a comfortable size.
+            const rowH = Math.max(24, Math.min(44, (H - 48) / steps.length)),
               top = 22,
               label = Math.min(120, W * 0.3),
               valueW = 92;
@@ -701,11 +703,11 @@ export function BridgePanel({
                       }}
                     >
                       <rect x="0" y={yy} width={W} height={rowH} fill={active ? "var(--panel-2)" : "transparent"} />
-                      <text className="lbl" x="0" y={yy + 15} style={{ fontFamily: "var(--font-ui)", fontSize: 12 }}>
+                      <text className="lbl" x="0" y={yy + rowH / 2 + 4} style={{ fontFamily: "var(--font-ui)", fontSize: 12 }}>
                         {step.name}
                       </text>
-                      <rect x={x0} y={yy + 5} width={w} height={rowH - 10} rx="2" fill={up ? colour : "none"} stroke={colour} strokeWidth="1.4" strokeDasharray={up ? undefined : "3 2"} />
-                      <text x={W} y={yy + 15} textAnchor="end" className="lbl">
+                      <rect x={x0} y={yy + Math.max(5, rowH * 0.22)} width={w} height={rowH - 2 * Math.max(5, rowH * 0.22)} rx="2" fill={up ? colour : "none"} stroke={colour} strokeWidth="1.4" strokeDasharray={up ? undefined : "3 2"} />
+                      <text x={W} y={yy + rowH / 2 + 4} textAnchor="end" className="lbl">
                         {up ? "+" : "−"}
                         {money(size)}
                       </text>
@@ -902,22 +904,21 @@ function FlowChart({
   });
   useFontsReady();
   const width = measured.width || (NO_LAYOUT ? 600 : 0);
-  const layout =
-    width > 0
-      ? layoutFlow({
-          width,
-          measure: measureText,
-          sources: origins.map((o) => ({ name: o.name, value: money(o.value), size: size(o.value), valueSize: 10 })),
-          dests: dests.map((d) => ({
-            name: d.name,
-            value: d.label ?? money(d.value),
-            size: size(d.value),
-            ...(d.kind === "stack" ? { nameSize: 12.5, nameWeight: 700, valueSize: 11, roomy: true } : d.kind === "rest" ? { nameSize: 11.5 } : {}),
-          })),
-        })
-      : null;
+  const items = {
+    measure: measureText,
+    sources: origins.map((o) => ({ name: o.name, value: money(o.value), size: size(o.value), valueSize: 10 })),
+    dests: dests.map((d) => ({
+      name: d.name,
+      value: d.label ?? money(d.value),
+      size: size(d.value),
+      ...(d.kind === "stack" ? { nameSize: 12.5, nameWeight: 700, valueSize: 11, roomy: true } : d.kind === "rest" ? { nameSize: 11.5 } : {}),
+    })),
+  };
+  // The least height the labels need at this width, then the drawing at whatever height the panel has to give.
+  const least = width > 0 ? layoutFlow({ width, ...items }).height : 250;
+  const layout = width > 0 ? layoutFlow({ width, ...items, minHeight: measured.height }) : null;
   return (
-    <div ref={ref} className="chart" style={{ height: layout?.height ?? 250 }}>
+    <div ref={ref} className="chart fill" style={{ flex: 1, minHeight: least }}>
       {layout && (
         <svg viewBox={`0 0 ${layout.width} ${layout.height}`} role="img" aria-label={label} preserveAspectRatio="none">
           {origins.map((origin, index) => {

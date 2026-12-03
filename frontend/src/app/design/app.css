@@ -1599,8 +1599,52 @@ a.btn {
 }
 .kv.glance {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 16px;
+}
+/* The category rows take whatever height is left, so the panel is full at any size. */
+.glance-shares {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px solid var(--hairline);
+  padding-top: 8px;
+}
+.glance-shares .lbl {
+  font-size: var(--t-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.glance-shares ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  display: grid;
+  grid-auto-rows: minmax(22px, 1fr);
+  align-items: center;
+  font-size: var(--t-small);
+}
+.glance-shares li {
+  display: grid;
+  grid-template-columns: minmax(84px, 30%) minmax(0, 1fr) 76px 34px;
+  gap: 10px;
+  align-items: center;
+}
+.glance-shares li .nm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.glance-shares li .num {
+  text-align: right;
+}
+@media (max-width: 720px) {
+  .kv.glance {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .kv.glance b small {
   font-weight: 400;
@@ -2415,4 +2459,22 @@ a.btn {
 }
 .stack-side > .grow {
   flex: 1;
+}
+
+/* A chart that takes the height its panel has left. The drawing is laid over the frame, so it never holds the row taller. */
+.chart.fill svg {
+  position: absolute;
+  inset: 0;
+}
+
+/* Between phone and full width, a panel whose partner takes the whole row takes one too, so no row is left half empty. */
+@media (max-width: 1180px) and (min-width: 721px) {
+  .panel > .mid-full,
+  .panel > .col.mid-pair {
+    grid-column: 1 / -1;
+  }
+  .panel > .col.mid-pair {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: none;
+  }
 }

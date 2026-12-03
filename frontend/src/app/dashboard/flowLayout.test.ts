@@ -69,6 +69,17 @@ describe("money flow layout", () => {
         expect(problems(layoutFlow({ width, ...month, measure: estimateText }))).toEqual([]);
       });
 
+  it("grows to fill a taller panel, with no label out of place, and never shrinks below what it needs", () => {
+    for (const [name, month] of Object.entries(months)) {
+      const least = layoutFlow({ width: 742, ...month, measure: estimateText });
+      const tall = layoutFlow({ width: 742, ...month, measure: estimateText, minHeight: least.height + 180 });
+      expect(tall.height, name).toBe(least.height + 180);
+      expect(tall.hub.height, name).toBeGreaterThan(least.hub.height);
+      expect(problems(tall), name).toEqual([]);
+      expect(layoutFlow({ width: 742, ...month, measure: estimateText, minHeight: 10 }).height, name).toBe(least.height);
+    }
+  });
+
   it("gives each small income line a row of its own instead of stacking them", () => {
     const layout = layoutFlow({ width: 742, ...months["two small income lines"], measure: estimateText });
     const names = layout.sources.map((source) => source.rows[0].y);

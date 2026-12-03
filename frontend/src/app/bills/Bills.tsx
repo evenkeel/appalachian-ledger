@@ -172,6 +172,20 @@ export function Bills({ go, onChanged }: { go: (route: Route) => void; onChanged
   const freed = destroyed.filter((bill) => bill.currency === "USD").reduce((sum, bill) => sum + cents(bill.monthly_amount), 0n);
   const freedBitcoin = data.price && freed > 0n ? bitcoinFor(freed, data.price.bitcoin_per_usd) : null;
   const sorted = [...bills.items].sort((a, b) => a.days_until - b.days_until || a.id - b.id);
+  const monthlyBitcoin = data.price && monthly > 0n ? bitcoinFor(monthly, data.price.bitcoin_per_usd) : null;
+  const dollarBills = bills.items.filter((bill) => bill.currency === "USD");
+  const biggest = dollarBills.reduce<Bill | null>((top, bill) => (top === null || cents(bill.monthly_amount) > cents(top.monthly_amount) ? bill : top), null);
+  // A month of bills by category, largest first; past five, the rest are one row.
+  const byCategory = new Map<string, bigint>();
+  for (const bill of dollarBills) byCategory.set(bill.category || "Uncategorized", (byCategory.get(bill.category || "Uncategorized") ?? 0n) + cents(bill.monthly_amount));
+  const ranked = [...byCategory].sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : a[0].localeCompare(b[0])));
+  const kept = ranked.length > 6 ? ranked.slice(0, 5) : ranked;
+  const rest = ranked.slice(kept.length).reduce((sum, [, total]) => sum + total, 0n);
+  const shares = [...kept, ...(rest > 0n ? ([["Everything else", rest]] as [string, bigint][]) : [])].map(([name, total]) => ({
+    name,
+    total,
+    percent: monthly > 0n ? (Number(total) / Number(monthly)) * 100 : 0,
+  }));
 
   return (
     <div className="page">
@@ -189,16 +203,8 @@ export function Bills({ go, onChanged }: { go: (route: Route) => void; onChanged
       </div>
       <div className="grid2">
         <CashAheadPanel className="c7" data={data} go={go} onPaycheck={() => setPaycheck("new")} onChanged={changed} own />
-        <Panel className="c5" name="At a glance" plain="this month's bills">
+        <Panel className="c5" name="At a glance" plain="what your bills come to">
           <div className="kv glance">
-            <div>
-              <span>Dollars in checking</span>
-              <b>{usd(data.checking.total)}</b>
-            </div>
-            <div>
-              <span>Due before payday</span>
-              <b>{usd(data.cash_ahead.due_before_paycheck)}</b>
-            </div>
             <div>
               <span>Next 7 days</span>
               <b>{bills.next_7 === null ? "No price" : usd(bills.next_7)}</b>
@@ -217,8 +223,35 @@ export function Bills({ go, onChanged }: { go: (route: Route) => void; onChanged
             <div>
               <span>All bills, a month</span>
               <b>{usd(fromCents(monthly))}</b>
+              {monthlyBitcoin !== null && <small className="num btc">{btc(monthlyBitcoin.toString())} at today&apos;s price</small>}
+            </div>
+            <div>
+              <span>All bills, a year</span>
+              <b>{usd(fromCents(monthly * 12n))}</b>
+            </div>
+            <div>
+              <span>Biggest bill</span>
+              <b>{biggest ? usd(biggest.monthly_amount) : "—"}</b>
+              {biggest && <small>{biggest.name}, a month</small>}
             </div>
           </div>
+          {shares.length > 0 && (
+            <div className="glance-shares" role="group" aria-label="A month of bills, by category">
+              <div className="lbl">Where a month of bills goes</div>
+              <ul>
+                {shares.map((share) => (
+                  <li key={share.name}>
+                    <span className="nm">{share.name}</span>
+                    <div className="bar" role="img" aria-label={`${share.name}: ${share.percent.toFixed(0)}% of your monthly bills`}>
+                      <i style={{ width: `${Math.max(1, share.percent)}%` }} />
+                    </div>
+                    <span className="num">{usd(fromCents(share.total))}</span>
+                    <span className="num dim">{share.percent.toFixed(0)}%</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {data.cash_ahead.short ? (
             <div className="sub">
               <b className="warnc">{usd(data.cash_ahead.short.amount)} short</b> on {shortDate(data.cash_ahead.short.date)}. Move money in, or pay a smaller bill first.

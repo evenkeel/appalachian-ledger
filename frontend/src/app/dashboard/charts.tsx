@@ -417,7 +417,7 @@ function niceSpan(value: number) {
 export function StackSpark({ history }: { history: DashboardData["stack"]["history"] }) {
   if (history.length < 2) return null;
   return (
-    <Frame height={58} label={`Bitcoin held by month, ${monthYear(history[0].month)} to ${monthYear(history[history.length - 1].month)}.`}>
+    <Frame className="fill" style={{ flex: 1, minHeight: 58 }} label={`Bitcoin held by month, ${monthYear(history[0].month)} to ${monthYear(history[history.length - 1].month)}.`}>
       {(W, H) => {
         const values = history.map((point) => coordinate(point.held));
         const lo = Math.min(...values),

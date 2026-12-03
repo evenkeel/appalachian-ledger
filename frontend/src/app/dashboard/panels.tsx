@@ -351,9 +351,9 @@ export function StackPanel({ className, data, flag, go }: { className?: string; 
   const up = !stack.gained.startsWith("-");
   return (
     <Panel className={className} flag={flag} name="Stack" plain="bitcoin held" link={{ label: "Stack", onClick: () => go("stack") }}>
-      <div className="split">
+      <div className="split" style={{ flex: 1 }}>
         <StackTape stack={stack} />
-        <div style={{ flex: 1, display: "grid", gap: 6, alignContent: "start", minWidth: 0 }}>
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
           <div className="num hero btc private">{btc(stack.held)}</div>
           {quiet ? (
             <div className="sub">No buys yet in {longMonth(data.month)}</div>
@@ -782,7 +782,7 @@ export function BudgetsPanel({ className, data, flag, go }: { className?: string
     );
   return (
     <Panel className={className} flag={flag} name="Allowances" plain="by category" link={{ label: "Change", onClick: () => go("spending") }}>
-      <div style={{ display: "grid", gap: 9 }}>
+      <div style={{ display: "grid", gap: 9, flex: 1, alignContent: "space-evenly" }}>
         {items.slice(0, 5).map((item) => (
           <div key={item.category_id} style={{ display: "grid", gap: 4 }}>
             <div className="split" style={{ justifyContent: "space-between" }}>
