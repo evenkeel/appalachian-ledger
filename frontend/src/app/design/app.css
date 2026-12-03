@@ -2478,3 +2478,11 @@ a.btn {
     grid-template-rows: none;
   }
 }
+
+.debt-rows {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 8px;
+}
