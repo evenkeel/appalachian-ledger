@@ -721,8 +721,11 @@ export function DebtPanel({ className, data, flag, go }: { className?: string; f
         <div className="sub ok">{LevelIcon.ok} No cards or loans on file.</div>
       </Panel>
     );
+  const owed = [...cards, ...loans].reduce((sum, row) => sum + cents(row.balance), 0n);
   return (
     <Panel className={className} flag={flag} name="Cards & debt" plain="what you owe" link={{ label: "Accounts", onClick: () => go("accounts") }}>
+      {/* The rows share whatever height the panel has, and the total sits on its floor. */}
+      <div className="debt-rows">
       {cards.map((card) => (
         <div key={card.account_id} style={{ display: "grid", gap: 6 }}>
           <div className="split" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
@@ -760,6 +763,15 @@ export function DebtPanel({ className, data, flag, go }: { className?: string; f
           )}
         </div>
       ))}
+      </div>
+      {cards.length + loans.length > 1 && (
+        <div className="split sub" style={{ justifyContent: "space-between", alignItems: "baseline", borderTop: "1px solid var(--hairline)", paddingTop: 8 }}>
+          <span>Owed in all</span>
+          <b className="num" style={{ color: "var(--ink)" }}>
+            {usd(fromCents(owed))}
+          </b>
+        </div>
+      )}
     </Panel>
   );
 }

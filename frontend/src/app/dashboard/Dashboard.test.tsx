@@ -205,6 +205,12 @@ describe("dashboard", () => {
     expect(within(strip).getByRole("button", { name: /^Income/ })).not.toHaveTextContent("average");
   });
 
+  it("adds up what is owed on cards and loans, to the cent", async () => {
+    await show();
+    // $1,284.36 on the card and $209,920.00 on the mortgage.
+    expect(screen.getByLabelText(/^Cards & debt/)).toHaveTextContent("Owed in all$211,204.36");
+  });
+
   it("keeps the remaining setup steps in one slim row once there is an account", async () => {
     current = { ...reading, setup: { ...reading.setup, has_backup: false } };
     await show();
