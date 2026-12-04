@@ -141,6 +141,8 @@ def stacked(db, start, end, income_usd):
 def flow(db, start, end, denomination, source=None):
     entries = active_transactions(db, start, end)
     income, expense, categories, income_categories = [], [], {}, {}
+    # Spending by the account that paid it: checking, a card (borrowed), a bitcoin wallet.
+    paid_from = {}
     conversion_status = {"current_estimate": 0, "dated_reference": 0, "missing": 0}
     spending = {key: [] for key in ("fixed", "essential", "discretionary", "unclassified")}
     for entry in entries:
@@ -165,6 +167,7 @@ def flow(db, start, end, denomination, source=None):
             name = category.name
             spending[category.spending_type].append(value)
             categories.setdefault(name, []).append(value)
+            paid_from.setdefault(acc.id, (acc, []))[1].append(value)
     inc, exp = add_nullable(income), add_nullable(expense)
     savings = None
     if inc is not None and exp is not None and Decimal(inc) > 0:
@@ -179,6 +182,10 @@ def flow(db, start, end, denomination, source=None):
         ],
         "income": inc,
         "expenses": exp,
+        "paid_from": [
+            {"name": acc.name, "kind": acc.kind, "currency": acc.currency, "value": add_nullable(values)}
+            for acc, values in paid_from.values()
+        ],
         "savings_rate": savings,
         "categories": [{"name": key, "value": add_nullable(values)} for key, values in categories.items()],
     }

@@ -6,7 +6,7 @@ import { useSession } from "../lib/session";
 import { Lights } from "./Alerts";
 import type { AlertsData } from "./Alerts";
 import type { Report } from "../../lib/types";
-import { BridgePanel, MoneyFlowPanel, CostOfLivingPanel, hasIncome, useAnalysis, useSpendingData } from "./history";
+import { BridgePanel, MoneyFlowPanel, CostOfLivingPanel, hasFlow, useAnalysis, useSpendingData } from "./history";
 import type { SpendingData } from "./history";
 import { BillsPanel, BudgetsPanel, CashAheadPanel, DebtPanel, PacePanel, Panel, SetupPanel, SetupStrip, StackPanel } from "./panels";
 import { shift } from "./charts";
@@ -219,11 +219,11 @@ export function Dashboard({
 
 type Detail = { data: DashboardData; spending: SpendingData; go: (route: Route, sub?: string) => void; onDrill: (key: string) => void };
 
-/** Money flow for this month. In the first days of a month, before any income, last month's stands in so the panel is never blank. */
+/** Money flow for this month. In the first days of a month, before anything is spent or stacked, last month's stands in so the panel is never blank. */
 function MonthFlow({ data, spending, go, onDrill }: Detail) {
   const { lens } = useSession();
   const previous = shift(data.month, -1);
-  const waiting = spending.report !== null && !hasIncome(spending.report) && data.first_entry_date !== null && data.first_entry_date.slice(0, 7) <= previous;
+  const waiting = spending.report !== null && !hasFlow(spending.report) && data.first_entry_date !== null && data.first_entry_date.slice(0, 7) <= previous;
   const [earlier, setEarlier] = useState<Report | null>(null);
   useEffect(() => {
     if (!waiting) return setEarlier(null);
@@ -235,7 +235,7 @@ function MonthFlow({ data, spending, go, onDrill }: Detail) {
       alive = false;
     };
   }, [waiting, previous]);
-  const standIn = waiting && hasIncome(earlier);
+  const standIn = waiting && hasFlow(earlier);
   return (
     <MoneyFlowPanel
       className="c7"

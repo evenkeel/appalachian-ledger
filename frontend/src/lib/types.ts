@@ -151,6 +151,8 @@ export interface Flow {
   income_categories?: { name: string; value: string | null }[];
   income: string | null;
   expenses: string | null;
+  /** Expenses by the account that paid them. A credit card's share is borrowed money. */
+  paid_from?: { name: string; kind: string; currency: "USD" | "BITCOIN"; value: string | null }[];
   savings_rate: string | null;
   categories: { name: string; value: string | null }[];
 }
