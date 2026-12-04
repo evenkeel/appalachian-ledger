@@ -252,7 +252,7 @@ export function Activity({
         body,
       );
       let message = editing
-        ? `Corrected “${saved.description}”. The original was reversed and replaced; nothing was edited in place.`
+        ? `Saved your edit to “${saved.description}”. The original stays in history, reversed and replaced.`
         : saved.kind === "expense" && saved.currency === "USD"
           ? saved.purchase_cost
             ? `Saved “${saved.description}”: ${usd(saved.amount.replace("-", ""))}, which was ${btc(saved.purchase_cost.bitcoin)} at that day's price.`
@@ -299,7 +299,7 @@ export function Activity({
     }
   }
 
-  // Keyboard: N new, / search, J and K move, E correct the selected entry.
+  // Keyboard: N new, / search, J and K move, E edit the selected entry.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const typing = (event.target as HTMLElement).closest(
@@ -345,16 +345,16 @@ export function Activity({
     <div className="page">
       <h1>Transactions</h1>
       <p className="intro">
-        Every entry, newest first. Corrections never edit history: they append a
+        Every entry, newest first. An edit never rewrites history: it adds a
         reversal and a replacement.
       </p>
       <section
         className={`inst${editing ? " flag-advisory" : ""}`}
-        aria-label={editing ? "Correct entry" : "New entry"}
+        aria-label={editing ? "Edit entry" : "New entry"}
       >
         <div className="inst-h">
           <span className="inst-name">
-            {editing ? "Correct entry" : "New entry"}
+            {editing ? "Edit entry" : "New entry"}
           </span>
           <span className="inst-plain">
             {editing
@@ -583,7 +583,7 @@ export function Activity({
         )}
         {!planning && <div className="hint">
           <kbd>N</kbd> new &nbsp;<kbd>/</kbd> search &nbsp;<kbd>J</kbd>/
-          <kbd>K</kbd> move &nbsp;<kbd>E</kbd> correct the selected entry
+          <kbd>K</kbd> move &nbsp;<kbd>E</kbd> edit the selected entry
         </div>}
       </section>
       <section className="inst" aria-label="Entries">
@@ -641,7 +641,7 @@ export function Activity({
                   Selected: <b>{picked.description}</b>
                 </span>
                 <button className="btn sm" onClick={() => begin(picked)}>
-                  Correct
+                  Edit
                 </button>
                 <button
                   className="btn sm ghost"
@@ -660,9 +660,9 @@ export function Activity({
                   <button
                     className="btn sm ghost"
                     onClick={() => begin(row)}
-                    aria-label={`Correct ${row.description}, ${row.date}`}
+                    aria-label={`Edit ${row.description}, ${row.date}`}
                   >
-                    Correct
+                    Edit
                   </button>
                   <button
                     className="btn sm ghost"

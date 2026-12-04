@@ -8,6 +8,7 @@ import type { DashboardData } from "../dashboard/types";
 import { btc, cents, coordinate, fromCents, plural, usd } from "../lib/format";
 import { subPath } from "../lib/router";
 import type { Route } from "../lib/router";
+import type { Loan } from "../activity/LoanEntry";
 import { AmountInput } from "../lib/AmountInput";
 import { useSession } from "../lib/session";
 import "./accounts.css";
@@ -130,7 +131,7 @@ export function Accounts({ go, onChanged }: { go: (route: Route) => void; onChan
   const debt = open.find((account) => account.id === paying);
   const sheets = (
     <>
-      {sheet !== null && sheet !== "new" && <ChangeSheet account={sheet} card={cards.get(sheet.id)} today={data.today} onClose={() => setSheet(null)} onDone={done} />}
+      {sheet !== null && sheet !== "new" && <ChangeSheet account={sheet} accounts={open} card={cards.get(sheet.id)} today={data.today} onClose={() => setSheet(null)} onDone={done} />}
       {debt && <PaymentSheet debt={debt} accounts={open} today={data.today} onClose={() => setPaying(null)} onDone={done} />}
     </>
   );
@@ -354,8 +355,8 @@ function Row({ account, card, onOpen, onPay, onChange }: { account: Account; car
             Pay
           </button>
         )}
-        <button className="btn sm ghost" onClick={onChange} aria-label={`Change ${account.name}`}>
-          Change
+        <button className="btn sm ghost" onClick={onChange} aria-label={`Edit ${account.name}`}>
+          Edit
         </button>
       </div>
     </li>
@@ -574,9 +575,50 @@ function AddSheet({ today, first, onClose, onDone, onSome }: { today: string; fi
   );
 }
 
-function ChangeSheet({ account, card, today, onClose, onDone }: { account: Account; card?: Card; today: string; onClose: () => void; onDone: (message: string) => void }) {
+/** Accounts a loan payment can leave from, checking first. */
+const PAY_FROM = ["checking", "savings", "cash", "credit_card"];
+
+/** What the loan fields start as: payment, rate, paid from, next due, escrow. */
+function loanDefaults(loan: Loan | null, payFrom: Account[], today: string) {
+  const strip = (value: string | null | undefined) => (value ?? "").replace(/[$,\s]/g, "");
+  return [
+    strip(loan?.terms?.payment ?? loan?.bill?.amount),
+    strip(loan?.terms?.apr),
+    String(loan?.bill?.account_id ?? payFrom[0]?.id ?? ""),
+    loan?.bill?.next_due ?? today,
+    strip(loan?.terms?.escrow),
+  ];
+}
+
+function ChangeSheet({
+  account,
+  accounts,
+  card,
+  today,
+  onClose,
+  onDone,
+}: {
+  account: Account;
+  accounts: Account[];
+  card?: Card;
+  today: string;
+  onClose: () => void;
+  onDone: (message: string) => void;
+}) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // A loan or mortgage also shows its terms and monthly payment, read from /loans.
+  const isLoan = account.role === "liability" && account.kind !== "credit_card" && account.currency === "USD";
+  const [loan, setLoan] = useState<Loan | null | undefined>(isLoan ? undefined : null);
+  useEffect(() => {
+    if (!isLoan) return;
+    api<Loan[]>("/loans")
+      .then((loans) => setLoan(loans.find((item) => item.account_id === account.id) ?? null))
+      .catch(() => setLoan(null));
+  }, [isLoan, account.id]);
+  const payFrom = accounts
+    .filter((item) => PAY_FROM.includes(item.kind) && item.currency === "USD" && item.id !== account.id)
+    .sort((a, b) => PAY_FROM.indexOf(a.kind) - PAY_FROM.indexOf(b.kind) || a.id - b.id);
   const ledgerBalance = account.holding_type !== "valued_asset";
   const checking = account.kind === "checking" && account.currency === "USD";
   // The mortgage is never consumer debt, so the choice is offered for other debts only.
@@ -604,8 +646,6 @@ function ChangeSheet({ account, card, today, onClose, onDone }: { account: Accou
       if (ledgerBalance && wanted !== "" && wanted !== account.balance) {
         if (!(account.currency === "USD" ? /^-?\d+(\.\d{1,2})?$/ : /^-?\d+$/).test(wanted))
           throw new Error(account.currency === "USD" ? "Enter the balance as dollars and cents, like 1250.00" : "Enter whole bitcoin units, like 125000");
-        const reason = String(fields.get("reason") ?? "").trim();
-        if (reason.length < 3) throw new Error("Say why the balance changed, in a few words");
         const change = (account.currency === "USD" ? cents(wanted) : BigInt(wanted)) - BigInt(account.balance_minor);
         if (change !== 0n) difference = account.currency === "USD" ? fromCents(change) : change.toString();
       }
@@ -615,6 +655,28 @@ function ChangeSheet({ account, card, today, onClose, onDone }: { account: Accou
         ...(checking ? { exclude_from_liquid_usd: fields.get("for_bills") !== "on" } : {}),
         ...(consumer ? { exclude_from_consumer_debt: fields.get("not_consumer") === "on" } : {}),
       });
+      if (isLoan && loan !== undefined) {
+        const payment = clean(fields.get("loan_payment"));
+        const apr = clean(fields.get("loan_apr")).replace(/%/g, "");
+        const was = loanDefaults(loan, payFrom, today);
+        const now = [payment, apr, String(fields.get("loan_paid_from")), String(fields.get("loan_next_due")), account.kind === "mortgage" ? clean(fields.get("loan_escrow")) : was[4]];
+        // Saved only when a loan field changed, so renaming a loan never asks for its rate.
+        if (payment && now.some((value, index) => value !== was[index])) {
+          if (!apr) throw new Error("Enter the loan's interest rate, like 6.75 (0 if it has none)");
+          const terms = loan?.terms;
+          await api(`/loans/${account.id}`, "PUT", {
+            loan_kind: terms?.loan_kind ?? (account.kind === "mortgage" ? "mortgage" : "other"),
+            apr,
+            payment,
+            escrow: clean(fields.get("loan_escrow")) || terms?.escrow || "0",
+            original_amount: terms?.original_amount ?? null,
+            start_date: terms?.start_date ?? null,
+            term_months: terms?.term_months ?? null,
+            paid_from: Number(fields.get("loan_paid_from")),
+            next_due: String(fields.get("loan_next_due")),
+          });
+        }
+      }
       if (account.kind === "credit_card") {
         const limit = clean(fields.get("credit_limit"));
         const dueDay = String(fields.get("due_day") ?? "");
@@ -626,13 +688,17 @@ function ChangeSheet({ account, card, today, onClose, onDone }: { account: Accou
         });
       }
       if (difference !== null)
-        await api(`/accounts/${account.id}/adjustments`, "POST", { date: today, amount: difference, description: String(fields.get("reason")).trim() });
+        await api(`/accounts/${account.id}/adjustments`, "POST", {
+          date: today,
+          amount: difference,
+          description: String(fields.get("reason") ?? "").trim() || "Balance edited",
+        });
       return `Saved ${name}.`;
     });
   }
   return (
-    <Sheet label={`Change ${account.name}`} onClose={onClose}>
-      <h2>Change {account.name}</h2>
+    <Sheet label={`Edit ${account.name}`} onClose={onClose}>
+      <h2>Edit {account.name}</h2>
       <form onSubmit={save} style={{ display: "grid", gap: 10 }}>
         <div className="sheet-fields">
           <label className="field" style={{ gridColumn: "1/-1" }}>
@@ -668,6 +734,46 @@ function ChangeSheet({ account, card, today, onClose, onDone }: { account: Accou
               </p>
             </>
           )}
+          {isLoan && loan === undefined && (
+            <p className="sub" style={{ gridColumn: "1/-1", margin: 0 }} aria-busy="true">
+              Reading the loan's payment…
+            </p>
+          )}
+          {isLoan && loan !== undefined && payFrom.length > 0 && (
+            <>
+              <label className="field">
+                <span>Monthly payment</span>
+                <AmountInput name="loan_payment" placeholder={loan?.terms ? "0.00" : "Not set"} defaultValue={loan?.terms?.payment ?? loan?.bill?.amount ?? ""} />
+              </label>
+              <label className="field">
+                <span>Interest rate (APR %)</span>
+                <input name="loan_apr" className="num" inputMode="decimal" placeholder="6.75" defaultValue={loan?.terms?.apr ?? ""} />
+              </label>
+              <label className="field">
+                <span>Paid from</span>
+                <select name="loan_paid_from" defaultValue={loan?.bill?.account_id ?? payFrom[0].id}>
+                  {payFrom.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>Next payment due</span>
+                <input name="loan_next_due" type="date" defaultValue={loan?.bill?.next_due ?? today} required />
+              </label>
+              {account.kind === "mortgage" && (
+                <label className="field">
+                  <span>Escrow each month</span>
+                  <AmountInput name="loan_escrow" placeholder="0.00" defaultValue={loan?.terms?.escrow ?? ""} />
+                </label>
+              )}
+              <p className="hint" style={{ gridColumn: "1/-1", margin: 0 }}>
+                The payment repeats each month from the due date and comes out of the account you pick.
+              </p>
+            </>
+          )}
           {ledgerBalance && (
             <>
               <label className="field">
@@ -676,7 +782,7 @@ function ChangeSheet({ account, card, today, onClose, onDone }: { account: Accou
               </label>
               <label className="field">
                 <span>Why it changed</span>
-                <input name="reason" maxLength={500} placeholder="Only if you change it" />
+                <input name="reason" maxLength={500} placeholder="Optional" />
               </label>
             </>
           )}
@@ -693,7 +799,7 @@ function ChangeSheet({ account, card, today, onClose, onDone }: { account: Accou
         )}
         <p className="hint">
           {ledgerBalance
-            ? "Changing the balance adds a dated correction entry for the difference. Earlier entries stay as they were."
+            ? "Editing the balance adds a dated entry for the difference. Earlier entries stay as they were."
             : "This account is valued, not counted: record a new value or edit its holdings from Details."}
           {consumer && " Leaving a debt out only changes the consumer debt figure in reports; it still counts toward total debt and net worth."}
         </p>
@@ -703,7 +809,7 @@ function ChangeSheet({ account, card, today, onClose, onDone }: { account: Accou
           </p>
         )}
         <div className="acts">
-          <button className="btn primary" disabled={busy}>
+          <button className="btn primary" disabled={busy || loan === undefined}>
             Save
           </button>
           <button type="button" className="btn ghost" onClick={onClose}>

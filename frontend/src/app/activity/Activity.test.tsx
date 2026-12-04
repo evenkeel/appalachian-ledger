@@ -303,14 +303,14 @@ describe("transactions", () => {
 
   it("corrects an entry by replacing it, not editing it", async () => {
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Correct Groceries 21, 2026-11-03" }));
-    const correcting = screen.getByLabelText("Correct entry");
+    fireEvent.click(screen.getByRole("button", { name: "Edit Groceries 21, 2026-11-03" }));
+    const correcting = screen.getByLabelText("Edit entry");
     expect(within(correcting).getByLabelText("Amount")).toHaveValue("91.80");
     fireEvent.change(within(correcting).getByLabelText("Amount"), { target: { value: "95.00" } });
     fireEvent.click(within(correcting).getByRole("button", { name: /^Save correction/ }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toMatchObject({ path: "/transactions/21", method: "PUT", body: { amount: "95.00", date: "2026-11-03", category_id: 2 } });
-    expect(await screen.findByRole("status")).toHaveTextContent("The original was reversed and replaced");
+    expect(await screen.findByRole("status")).toHaveTextContent("reversed and replaced");
   });
 
   it("removes an entry only after a confirm step", async () => {
@@ -329,7 +329,7 @@ describe("transactions", () => {
     expect(screen.getByText("2 of 7 in the ledger")).toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: "j" });
     fireEvent.keyDown(document.body, { key: "e" });
-    expect(screen.getByLabelText("Correct entry")).toHaveTextContent("replaces “Dining 20”");
+    expect(screen.getByLabelText("Edit entry")).toHaveTextContent("replaces “Dining 20”");
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(screen.getByLabelText("New entry")).toBeInTheDocument();
   });

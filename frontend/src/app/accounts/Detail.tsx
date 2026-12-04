@@ -141,7 +141,7 @@ export function AccountDetail({
               </button>
             )}
             <button className="btn sm ghost" onClick={onChange}>
-              Change
+              Edit
             </button>
           </div>
         )}
@@ -341,7 +341,7 @@ export function AccountDetail({
                 </button>
               )}
               <button className="inst-link" onClick={onActivity}>
-                Change or remove entries in Transactions →
+                Edit or remove entries in Transactions →
               </button>
             </div>
           </>

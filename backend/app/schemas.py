@@ -72,7 +72,13 @@ class TransactionInput(StrictModel):
 class AdjustmentInput(StrictModel):
     date: date
     amount: str
-    description: str = Field(min_length=3, max_length=500)
+    # Saying why is optional; left empty, the entry is named plainly.
+    description: str = Field(default="", max_length=500, validate_default=True)
+
+    @field_validator("description")
+    @classmethod
+    def named(cls, value):
+        return value.strip() or "Balance edited"
 
 
 class RateInput(StrictModel):
