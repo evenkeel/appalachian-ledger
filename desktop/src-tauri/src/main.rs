@@ -2,7 +2,8 @@
 //!
 //! The window starts the bundled engine (the same Python engine the Docker install
 //! runs), waits until it answers, then shows the ledger from it. The engine listens only
-//! on this computer. When the app quits, the engine's input closes and it stops cleanly.
+//! on this computer. When the app quits, the engine's input closes and it stops at once,
+//! after any save in progress.
 //!
 //! Settings → Updates can check for a new version and install it (`check_update`,
 //! `install_update`). The interface also calls `check_update` when it opens and every few hours,
@@ -201,6 +202,8 @@ fn healthy(port: u16) -> bool {
 }
 
 /// Close the engine's input so it finishes writing and stops; force it only if it hangs.
+/// The engine leaves within a few thousandths of a second, so look often: this runs while the
+/// app is quitting, and a slow wait here shows as the spinning wheel.
 fn stop_engine(app: &AppHandle) {
     let Some(mut child) = app.state::<Engine>().0.lock().unwrap().take() else {
         return;
@@ -211,7 +214,7 @@ fn stop_engine(app: &AppHandle) {
         if let Ok(Some(_)) = child.try_wait() {
             return;
         }
-        thread::sleep(Duration::from_millis(100));
+        thread::sleep(Duration::from_millis(2));
     }
     let _ = child.kill();
     let _ = child.wait();
