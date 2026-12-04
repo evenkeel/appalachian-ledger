@@ -1,3 +1,4 @@
+from datetime import date
 import sqlite3
 import pytest
 from app.db import engine
@@ -211,3 +212,16 @@ def test_future_entry_and_unequal_transfer_rejected(owner):
     )
     assert response.status_code == 422
     assert owner.get("/api/accounts").json()[0]["balance"] == "1000.00"
+
+
+def test_balance_edit_needs_no_reason(owner):
+    checking = new_account(owner)
+    today = date.today().isoformat()
+    for description in ({}, {"description": "  "}):
+        response = owner.post(
+            f"/api/accounts/{checking}/adjustments", json={"date": today, "amount": "5", **description}
+        )
+        assert response.status_code == 200, response.text
+    rows = owner.get(f"/api/accounts/{checking}/activity").json()["rows"]
+    named = [row["description"] for row in rows if row["kind"] == "adjustment"]
+    assert named == ["Balance edited", "Balance edited"]

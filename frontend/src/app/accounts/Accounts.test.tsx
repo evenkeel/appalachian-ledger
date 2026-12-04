@@ -47,6 +47,20 @@ const portfolio = {
   error: null,
   source: "Yahoo Finance",
 };
+const carLoan = {
+  account_id: 30,
+  name: "Car loan",
+  kind: "loan",
+  currency: "USD",
+  owed: "11800.00",
+  terms: { loan_kind: "car", apr: "6.5", payment: "350.00", escrow: "0.00", original_amount: "18000.00", start_date: "2025-01-05", term_months: 60 },
+  bill: { id: 9, description: "Car loan payment", amount: "350.00", next_due: "2026-12-05", account_id: 3, account: "Everyday checking" },
+  projection: null,
+  next_split: null,
+  paid_interest: "0.00",
+  paid_principal: "0.00",
+  payments: [],
+};
 const brokerage = account(20, "Long-term brokerage", "brokerage", "4760.25", "4760.25", "4008130", { holding_type: "valued_asset", portfolio });
 const home = account(21, "Blue Ridge home", "real_estate", "329400.00", "329400.00", "277354800");
 let assets = [{ id: 7, account_id: 21, history: [{ date: "2026-06-01", value: "325000.00" }, { date: "2026-11-03", value: "329400.00" }] }];
@@ -79,6 +93,7 @@ vi.mock("../../lib/api", () => ({
     if (/^\/accounts\/\d+\/activity$/.test(path)) return { account_id: Number(path.split("/")[2]), currency: "USD", role: "asset", balance: "4812.40", rows: entries };
     if (path === "/assets") return assets;
     if (path === "/categories") return categories;
+    if (path === "/loans" && method === "GET") return [carLoan];
     if (path === "/investments/refresh") {
       if (refresh === "fails") throw new Error("Quote unavailable for MSTR. Check the ticker or try again later.");
       if (refresh === "unchanged") return { changed: false };
@@ -159,13 +174,52 @@ describe("accounts", () => {
     expect(within(totals).queryByRole("img")).not.toBeInTheDocument();
   });
 
-  it("corrects a balance by posting the exact difference, never by editing", async () => {
+  it("edits a balance without a reason, naming the entry plainly", async () => {
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Change Everyday checking" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Everyday checking" }));
     set("Balance now", "$4,790.15");
     fireEvent.click(dialog().getByRole("button", { name: "Save" }));
-    expect(await dialog().findByRole("alert")).toHaveTextContent("Say why the balance changed");
-    expect(writes()).toHaveLength(0);
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[1]).toEqual({ path: "/accounts/3/adjustments", method: "POST", body: { date: "2026-11-19", amount: "-22.25", description: "Balance edited" } });
+  });
+
+  it("edits a loan's monthly payment, where it comes from and when it is due", async () => {
+    accounts = [...original, account(30, "Car loan", "loan", "11800.00", "11800.00", "9936842")];
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Car loan" }));
+    await dialog().findByLabelText("Monthly payment");
+    // Only the name changed: the loan's terms are left alone.
+    fireEvent.click(dialog().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].path).toBe("/accounts/30");
+    fireEvent.click(screen.getByRole("button", { name: "Edit Car loan" }));
+    await dialog().findByLabelText("Monthly payment");
+    set("Monthly payment", "$400");
+    set("Paid from", "4");
+    set("Next payment due", "2026-12-12");
+    fireEvent.click(dialog().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes()).toHaveLength(3));
+    expect(writes()[2]).toEqual({
+      path: "/loans/30",
+      method: "PUT",
+      body: {
+        loan_kind: "car",
+        apr: "6.5",
+        payment: "400",
+        escrow: "0.00",
+        original_amount: "18000.00",
+        start_date: "2025-01-05",
+        term_months: 60,
+        paid_from: 4,
+        next_due: "2026-12-12",
+      },
+    });
+  });
+
+  it("corrects a balance by posting the exact difference, never by editing", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Everyday checking" }));
+    set("Balance now", "$4,790.15");
     set("Why it changed", "Bank fee I missed");
     fireEvent.click(dialog().getByRole("button", { name: "Save" }));
     await waitFor(() => expect(writes()).toHaveLength(2));
@@ -175,7 +229,7 @@ describe("accounts", () => {
 
   it("saves a card's limit and due day without touching its balance", async () => {
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Change Ridgeline Visa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Ridgeline Visa" }));
     set("Credit limit", "$6,000");
     set("Payment due day", "28");
     set("Statement closes on day", "3");
@@ -239,7 +293,7 @@ describe("accounts", () => {
 
   it("closes an account only after a second press", async () => {
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Change Rainy day" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Rainy day" }));
     fireEvent.click(dialog().getByRole("button", { name: "Close account" }));
     // A double-click lands on the same button; it must not count as the confirmation.
     fireEvent.click(dialog().getByRole("button", { name: "Yes, close it" }));
@@ -285,7 +339,7 @@ describe("accounts", () => {
     await screen.findByLabelText(/^What you have/);
     expect(window.location.hash).toBe("#/accounts");
     // A button on a row does its own job and does not open the account.
-    fireEvent.click(screen.getByRole("button", { name: "Change Rainy day" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Rainy day" }));
     expect(window.location.hash).toBe("#/accounts");
   });
 
@@ -322,7 +376,7 @@ describe("accounts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open Old checking" }));
     await screen.findByRole("heading", { level: 2, name: "Old checking" });
     expect(screen.getByText("closed")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Change" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   });
 
   it("shows a missing quote as missing and never as a price", async () => {
@@ -457,10 +511,10 @@ describe("accounts", () => {
 
   it("can leave a debt out of consumer debt, and never offers that for other accounts", async () => {
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Change Everyday checking" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Everyday checking" }));
     expect(dialog().queryByLabelText("Leave this out of consumer debt")).not.toBeInTheDocument();
     fireEvent.click(dialog().getByRole("button", { name: /Cancel/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Change Ridgeline Visa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Ridgeline Visa" }));
     fireEvent.click(dialog().getByLabelText("Leave this out of consumer debt"));
     fireEvent.click(dialog().getByRole("button", { name: "Save" }));
     await waitFor(() => expect(writes().length).toBeGreaterThan(0));
