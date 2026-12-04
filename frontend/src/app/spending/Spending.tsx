@@ -3,7 +3,7 @@ import { api } from "../../lib/api";
 import { categoryKey } from "../../lib/spendingAnalysis";
 import type { Report } from "../../lib/types";
 import { EntryTable } from "../activity/EntryTable";
-import { BridgePanel, MoneyFlowPanel, CostOfLivingPanel, hasIncome, lastDay, useAnalysis, useSpendingData } from "../dashboard/history";
+import { BridgePanel, MoneyFlowPanel, CostOfLivingPanel, hasFlow, lastDay, useAnalysis, useSpendingData } from "../dashboard/history";
 import type { SpendingData } from "../dashboard/history";
 import { PacePanel, Panel } from "../dashboard/panels";
 import type { DashboardData } from "../dashboard/types";
@@ -82,7 +82,7 @@ function Loaded({ data, spending, go, drill, onDrill, onChanged }: { data: Dashb
   useEffect(() => {
     if (steered || !spending.report || months.length < 2) return;
     setSteered(true);
-    if (!hasIncome(spending.report)) setFlowMonth(months[months.length - 2]);
+    if (!hasFlow(spending.report)) setFlowMonth(months[months.length - 2]);
   }, [steered, spending.report, months]);
   const earlier = flowMonth !== data.month;
   // A change anywhere in the ledger may reach an earlier month, so a new reading discards the kept ones.

@@ -41,20 +41,20 @@ describe("money flow on the Spending screen", () => {
   it("opens on the current month and steps back to any month on record", async () => {
     const onDrill = vi.fn();
     render(<Spending go={() => {}} drill={null} onDrill={onDrill} />);
-    const now = await screen.findByLabelText("Money flow: November 2026's income and where it went · month so far");
+    const now = await screen.findByLabelText("Money flow: November 2026's spending and stacking, and what paid for it · month so far");
     await waitFor(() => expect(now).toHaveTextContent("Bitcoin stacked"));
     expect(within(now).getByRole("button", { name: "Later month" })).toBeDisabled();
 
     fireEvent.click(within(now).getByRole("button", { name: "Earlier month" }));
-    const october = await screen.findByLabelText("Money flow: October 2026's income and where it went");
+    const october = await screen.findByLabelText("Money flow: October 2026's spending and stacking, and what paid for it");
     await waitFor(() => expect(calls).toContain("/reports?month=2026-10&months=1&denomination=USD"));
-    await waitFor(() => expect(within(october).getByRole("img").getAttribute("aria-label")).toMatch(/^Where October 2026's income went/));
+    await waitFor(() => expect(within(october).getByRole("img").getAttribute("aria-label")).toMatch(/^What paid for October 2026's spending and stacking/));
 
     // Any month since the first entry can be jumped to, across the year end.
     const jump = within(october).getByRole("combobox", { name: "Money flow month: jump to a month" });
     expect(within(jump).getAllByRole("option")).toHaveLength(15);
     fireEvent.change(jump, { target: { value: "2025-12" } });
-    const december = await screen.findByLabelText("Money flow: December 2025's income and where it went");
+    const december = await screen.findByLabelText("Money flow: December 2025's spending and stacking, and what paid for it");
     await waitFor(() => expect(calls).toContain("/reports?month=2025-12&months=1&denomination=USD"));
 
     // A category of an earlier month lists that month's entries, not this month's.
@@ -66,11 +66,11 @@ describe("money flow on the Spending screen", () => {
 
     // Going back to a month already read does not ask for it again; this month still drills the usual way.
     fireEvent.change(jump, { target: { value: "2026-10" } });
-    await screen.findByLabelText("Money flow: October 2026's income and where it went");
+    await screen.findByLabelText("Money flow: October 2026's spending and stacking, and what paid for it");
     expect(screen.queryByLabelText(/^Groceries: 1 entry in December 2025/)).toBeNull();
     expect(calls.filter((path) => path === "/reports?month=2026-10&months=1&denomination=USD")).toHaveLength(1);
     fireEvent.change(jump, { target: { value: "2026-11" } });
-    const again = await screen.findByLabelText("Money flow: November 2026's income and where it went · month so far");
+    const again = await screen.findByLabelText("Money flow: November 2026's spending and stacking, and what paid for it · month so far");
     fireEvent.click(await within(again).findByRole("button", { name: /^Groceries/ }));
     expect(onDrill).toHaveBeenCalledWith("2");
   });

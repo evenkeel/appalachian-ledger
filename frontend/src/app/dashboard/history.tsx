@@ -580,7 +580,9 @@ function EarlyCost({ className, data, rows, onWhy, unpriced }: { className?: str
 }
 
 /** Whether a month's report has any income to draw a flow from. */
-export const hasIncome = (report: Report | null) => (report?.dual?.USD?.income_categories ?? []).some((row) => row.value !== null && Number(row.value) > 0);
+/** Whether a month has anything for Money flow to draw: spending or bitcoin stacked. */
+export const hasFlow = (report: Report | null) =>
+  (report?.dual?.USD?.categories ?? []).some((row) => row.value !== null && Number(row.value) > 0) || Number(report?.stacked?.usd ?? "0") > 0;
 
 export function useAnalysis(spending: SpendingData, data: DashboardData, lens: Lens): SpendingAnalysis {
   return useMemo(
@@ -779,13 +781,16 @@ export function MoneyFlowPanel({
   const current = month === data.month;
   const named = control ? monthYear(month) : longMonth(month);
   const name = "Money flow",
-    plain = `${named}'s income and where it went${current ? " · month so far" : standIn ? ` · ${longMonth(data.month)} has no income yet` : ""}`;
+    plain = `${named}'s spending and stacking, and what paid for it${current ? " · month so far" : standIn ? ` · nothing recorded in ${longMonth(data.month)} yet` : ""}`;
   const flow = report?.dual?.[lens];
   const money = lens === "USD" ? usd : btc;
   const positive = (rows: { name: string; value: string | null }[] = []) => rows.filter((row): row is { name: string; value: string } => row.value !== null && Number(row.value) > 0);
-  const sources = positive(flow?.income_categories),
-    spending = positive(flow?.categories).sort((a, b) => Number(b.value) - Number(a.value));
-  const left = (flow?.income_categories?.length ?? 0) + (flow?.categories.length ?? 0) - sources.length - spending.length;
+  const spending = positive(flow?.categories).sort((a, b) => Number(b.value) - Number(a.value));
+  const left = (flow?.categories.length ?? 0) - spending.length;
+  const stacked = report?.stacked;
+  const stackValue = lens === "USD" ? (stacked?.usd ?? "0") : (stacked?.bitcoin ?? "0");
+  // Other moves are recorded in dollars; in the bitcoin view they are left out rather than converted at a guessed price.
+  const moved = lens === "USD" ? (stacked?.other_usd ?? "0") : "0";
   if (loading)
     return (
       <Panel className={className} name={name} plain={plain}>
@@ -795,48 +800,48 @@ export function MoneyFlowPanel({
         </div>
       </Panel>
     );
-  if (!flow || !sources.length)
+  if (!flow || (!spending.length && !(Number(stackValue) > 0) && !(Number(moved) > 0)))
     return (
       <Panel className={className} name={name} plain={plain} inop={current}>
         {control}
         <div className="sub">
           {current
-            ? "Record this month's income and one expense, and this shows where the income went: bitcoin stacked first, then spending, then what is still in checking."
-            : `No income was recorded in ${named}, so there is no flow to draw.`}
+            ? "Record an expense or a bitcoin buy, and this shows what paid for each: cash on hand, a credit card or a bitcoin wallet."
+            : `Nothing was spent or stacked in ${named}, so there is no flow to draw.`}
         </div>
       </Panel>
     );
-  const stacked = report!.stacked;
-  const stackValue = lens === "USD" ? (stacked?.usd ?? "0") : (stacked?.bitcoin ?? "0");
-  // Other moves are recorded in dollars; in the bitcoin view they are left out rather than converted at a guessed price.
-  const moved = lens === "USD" ? (stacked?.other_usd ?? "0") : "0";
   // Exact minor units: cents, or whole bitcoin.
   const units = (value: string) => (lens === "USD" ? cents(value) : BigInt(value.split(".")[0]));
-  const income = sources.reduce((sum, row) => sum + units(row.value), 0n);
+  const text = (amount: bigint) => (lens === "USD" ? fromCents(amount) : amount.toString());
   const dests: Stream[] = [];
   if (Number(stackValue) > 0)
     dests.push({ key: "stack", name: "Bitcoin stacked", value: stackValue, kind: "stack", label: lens === "USD" ? `${btc(stacked!.bitcoin)} · ${usd(stackValue)}` : btc(stackValue) });
   for (const row of spending) dests.push({ key: `c-${row.name}`, name: row.name, value: row.value, kind: "spend", drill: String(categories.find((c) => c.name === row.name && c.kind === "expense")?.id ?? "") });
   if (Number(moved) > 0) dests.push({ key: "moved", name: "Other moves out", value: moved, kind: "move" });
   const out = dests.reduce((sum, d) => sum + units(d.value), 0n);
-  const rest = income - out;
-  const restText = lens === "USD" ? fromCents(rest < 0n ? -rest : rest) : (rest < 0n ? -rest : rest).toString();
-  // A month that is over cannot say where its dollars are today, only that they were not spent or stacked then.
-  if (rest > 0n) dests.push({ key: "rest", name: current ? "Still in checking" : "Stayed in checking", value: restText, kind: "rest" });
-  // Largest income first; money drawn from cash on hand goes last.
-  const origins = [...sources].sort((a, b) => Number(b.value) - Number(a.value));
-  if (rest < 0n) origins.push({ name: "From cash on hand", value: restText });
+  // What paid: each card charged (borrowed), each bitcoin wallet spent from, and any other account by
+  // name. Everything else, bitcoin buys and other moves included, left checking, savings or cash.
+  const payers: Origin[] = (flow.paid_from ?? [])
+    .filter((row): row is typeof row & { value: string } => row.value !== null && Number(row.value) > 0 && !CASH_KINDS.has(row.kind))
+    .sort((a, b) => Number(b.value) - Number(a.value))
+    .map((row) => ({ name: row.name, value: row.value, kind: row.kind === "credit_card" ? "debt" : row.kind === "bitcoin_wallet" ? "bitcoin" : "cash" }));
+  const elsewhere = payers.reduce((sum, row) => sum + units(row.value), 0n);
+  const origins: Origin[] = [];
+  if (out > elsewhere) origins.push({ name: "Cash on hand", value: text(out - elsewhere), kind: "cash" });
+  origins.push(...payers);
   return (
     <Panel className={className} name={name} plain={plain} link={onExplore && { label: "Explore", onClick: onExplore }}>
       {control}
       <FlowChart
-        label={`Where ${named}'s income went: ${dests.map((d) => `${d.name} ${d.label ?? money(d.value)}`).join(", ")}.`}
+        label={`What paid for ${named}'s spending and stacking: ${origins.map((o) => `${o.name} ${money(o.value)}${o.kind === "debt" ? " (borrowed on a card)" : ""}`).join(", ")}. Where it went: ${dests
+          .map((d) => `${d.name} ${d.label ?? money(d.value)}`)
+          .join(", ")}.`}
         origins={origins}
         dests={dests}
         money={money}
         size={(value) => Number(units(value))}
         onDrill={onDrill}
-        restNote={current ? "Not assigned yet: dollars waiting, not savings." : "Dollars that were not spent or stacked that month: waiting, not savings."}
       />
       {(left > 0 || (lens === "BITCOIN" && Number(stacked?.other_usd ?? "0") > 0)) && (
         <div className="hint">
@@ -847,6 +852,15 @@ export function MoneyFlowPanel({
     </Panel>
   );
 }
+
+/** What paid: cash on hand (checking, savings, cash), a credit card (borrowed) or a bitcoin wallet. */
+type Origin = { name: string; value: string; kind: "cash" | "debt" | "bitcoin" };
+const CASH_KINDS = new Set(["checking", "savings", "cash"]);
+const ORIGIN_NOTE = {
+  cash: "Paid from checking, savings or cash.",
+  debt: "Put on this card: borrowed until the card is paid.",
+  bitcoin: "Spent from this bitcoin wallet.",
+};
 
 const ribbon = (x0: number, a0: number, a1: number, x1: number, b0: number, b1: number) => {
   const mid = (x0 + x1) / 2;
@@ -885,12 +899,12 @@ function FlowChart({
   restNote,
 }: {
   label: string;
-  origins: { name: string; value: string }[];
+  origins: Origin[];
   dests: Stream[];
   money: (value: string) => string;
   size: (value: string) => number;
   onDrill: (categoryKey: string) => void;
-  restNote: string;
+  restNote?: string;
 }) {
   const [ref, measured] = useSize<HTMLDivElement>();
   // The stream under the pointer (or keyboard focus) stands out; the others step back.
@@ -921,15 +935,28 @@ function FlowChart({
     <div ref={ref} className="chart fill" style={{ flex: 1, minHeight: least }}>
       {layout && (
         <svg viewBox={`0 0 ${layout.width} ${layout.height}`} role="img" aria-label={label} preserveAspectRatio="none">
+          {origins.some((origin) => origin.kind === "debt") && (
+            <defs>
+              {/* Borrowed money is striped, so it reads as debt without relying on colour alone. */}
+              <pattern id="flow-debt" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <rect width="6" height="6" fill="var(--warn)" opacity="0.35" />
+                <rect width="2.5" height="6" fill="var(--warn)" />
+              </pattern>
+            </defs>
+          )}
           {origins.map((origin, index) => {
             const at = layout.sources[index];
             const key = `s-${origin.name}`;
             return (
               <g key={key} {...hover(key)}>
-                <title>{`${origin.name} ${money(origin.value)}`}</title>
-                <path d={ribbon(layout.sourceX + layout.node, at.y, at.y + at.height, layout.hubX, at.hubY, at.hubY + at.height)} fill="var(--usd)" opacity={hot === key ? 0.3 : 0.13} />
-                <rect x={layout.sourceX} y={at.y} width={layout.node} height={at.height} rx="2" fill="var(--usd)" />
-                <FlowLabel placed={at} fill={(kind) => (kind === "name" ? "var(--ink-2)" : "var(--ink-3)")} />
+                <title>{`${origin.name} ${money(origin.value)}. ${ORIGIN_NOTE[origin.kind]}`}</title>
+                <path
+                  d={ribbon(layout.sourceX + layout.node, at.y, at.y + at.height, layout.hubX, at.hubY, at.hubY + at.height)}
+                  fill={origin.kind === "debt" ? "url(#flow-debt)" : origin.kind === "bitcoin" ? "var(--btc)" : "var(--usd)"}
+                  opacity={origin.kind === "debt" ? (hot === key ? 0.75 : 0.5) : hot === key ? 0.3 : 0.13}
+                />
+                <rect x={layout.sourceX} y={at.y} width={layout.node} height={at.height} rx="2" fill={origin.kind === "debt" ? "var(--warn)" : origin.kind === "bitcoin" ? "var(--btc)" : "var(--usd)"} />
+                <FlowLabel placed={at} fill={(kind) => (origin.kind === "debt" ? "var(--warn)" : kind === "name" ? "var(--ink-2)" : "var(--ink-3)")} />
               </g>
             );
           })}

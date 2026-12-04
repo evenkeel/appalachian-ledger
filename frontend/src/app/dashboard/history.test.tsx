@@ -121,23 +121,92 @@ describe("money flow for a chosen month", () => {
 
   it("names an earlier month with its year and does not call it the month so far", () => {
     flow("2023-03");
-    const panel = screen.getByLabelText("Money flow: March 2023's income and where it went");
-    expect(within(panel).getByRole("img").getAttribute("aria-label")).toMatch(/^Where March 2023's income went: Bitcoin stacked/);
-    // Dollars left over in a month that has ended are not said to be in checking today.
-    expect(panel).toHaveTextContent("Stayed in checking");
-    expect(panel).not.toHaveTextContent("Still in checking");
+    const panel = screen.getByLabelText("Money flow: March 2023's spending and stacking, and what paid for it");
+    expect(within(panel).getByRole("img").getAttribute("aria-label")).toMatch(/^What paid for March 2023's spending and stacking: Cash on hand .*Where it went: Bitcoin stacked/);
+    // Only what paid is drawn: no leftover dollars, and nothing called savings.
+    expect(panel).toHaveTextContent("Cash on hand");
+    expect(panel).not.toHaveTextContent(/(Still|Stayed) in checking/);
     expect(panel.textContent).not.toMatch(/saved|surplus|savings rate/i);
   });
 
   it("keeps the current month's wording, with the year once the month can be chosen", () => {
     flow("2026-11");
-    expect(screen.getByLabelText("Money flow: November 2026's income and where it went · month so far")).toHaveTextContent("Still in checking");
+    expect(screen.getByLabelText("Money flow: November 2026's spending and stacking, and what paid for it · month so far")).toHaveTextContent("Cash on hand");
   });
 
-  it("says so when an earlier month had no income, with the stepper still there", () => {
-    render(<MoneyFlowPanel data={reading} report={{ ...report, dual: { USD: { income_categories: [], categories: [] }, BITCOIN: { income_categories: [], categories: [] } } } as never} categories={[]} lens="USD" onDrill={() => {}} month="2022-02" control={<span>stepper</span>} />);
-    const panel = screen.getByLabelText("Money flow: February 2022's income and where it went");
-    expect(panel).toHaveTextContent("No income was recorded in February 2022, so there is no flow to draw.");
+  it("says so when nothing was spent or stacked in an earlier month, with the stepper still there", () => {
+    render(<MoneyFlowPanel data={reading} report={{ ...report, stacked: { bitcoin: "0", usd: "0.00", other_usd: "0.00", stack_rate: null }, dual: { USD: { income_categories: [], categories: [] }, BITCOIN: { income_categories: [], categories: [] } } } as never} categories={[]} lens="USD" onDrill={() => {}} month="2022-02" control={<span>stepper</span>} />);
+    const panel = screen.getByLabelText("Money flow: February 2022's spending and stacking, and what paid for it");
+    expect(panel).toHaveTextContent("Nothing was spent or stacked in February 2022, so there is no flow to draw.");
     expect(panel).toHaveTextContent("stepper");
+  });
+});
+
+describe("money flow by what paid", () => {
+  type Paid = { name: string; kind: string; currency: "USD" | "BITCOIN"; value: string };
+  const month = (paid: Paid[]) =>
+    ({
+      ...report,
+      stacked: { bitcoin: "500000", usd: "300.00", other_usd: "0.00", stack_rate: null },
+      dual: {
+        USD: {
+          income_categories: [{ name: "Paycheck", value: "1000.00" }],
+          categories: [
+            { name: "Rent", value: "1200.00" },
+            { name: "Dining", value: "300.00" },
+          ],
+          income: "1000.00",
+          expenses: "1500.00",
+          paid_from: paid,
+        },
+        BITCOIN: { income_categories: [], categories: [] },
+      },
+    }) as never;
+  const flow = (paid: Paid[]) => {
+    render(<MoneyFlowPanel data={reading} report={month(paid)} categories={[]} lens="USD" onDrill={() => {}} month="2023-03" control={<span>stepper</span>} />);
+    return screen.getByLabelText("Money flow: March 2023's spending and stacking, and what paid for it");
+  };
+
+  it("draws checking as cash on hand and each card as borrowed money, striped", () => {
+    const panel = flow([
+      { name: "Everyday checking", kind: "checking", currency: "USD", value: "1100.00" },
+      { name: "Apple Card", kind: "credit_card", currency: "USD", value: "300.00" },
+      { name: "Prime Card", kind: "credit_card", currency: "USD", value: "100.00" },
+    ]);
+    // 1,500 spent plus 300 stacked; the cards paid 400, checking the rest, the bitcoin buy included.
+    expect(panel).toHaveTextContent("Cash on hand$1,400.00");
+    expect(panel).toHaveTextContent("Apple Card$300.00");
+    expect(panel).toHaveTextContent("Prime Card$100.00");
+    expect(panel).not.toHaveTextContent("Paycheck");
+    const chart = within(panel).getByRole("img");
+    expect(chart.querySelector("pattern#flow-debt")).not.toBeNull();
+    expect(chart.querySelectorAll('path[fill="url(#flow-debt)"]')).toHaveLength(2);
+    expect(chart.getAttribute("aria-label")).toMatch(/^What paid for March 2023's spending and stacking: Cash on hand \$1,400\.00, Apple Card \$300\.00 \(borrowed on a card\), Prime Card \$100\.00 \(borrowed on a card\)\. /);
+  });
+
+  it("shows a bitcoin wallet that paid in bitcoin's colour", () => {
+    const panel = flow([
+      { name: "Everyday checking", kind: "checking", currency: "USD", value: "1400.00" },
+      { name: "Strike Lightning", kind: "bitcoin_wallet", currency: "BITCOIN", value: "100.00" },
+    ]);
+    expect(panel).toHaveTextContent("Strike Lightning$100.00");
+    expect(panel).toHaveTextContent("Cash on hand$1,700.00");
+    expect(within(panel).getByRole("img").querySelector("pattern#flow-debt")).toBeNull();
+  });
+
+  it("draws only cards when nothing came from cash on hand", () => {
+    render(
+      <MoneyFlowPanel
+        data={reading}
+        report={{ ...(month([{ name: "Apple Card", kind: "credit_card", currency: "USD", value: "1500.00" }]) as object), stacked: { bitcoin: "0", usd: "0.00", other_usd: "0.00", stack_rate: null } } as never}
+        categories={[]}
+        lens="USD"
+        onDrill={() => {}}
+        month="2023-03"
+      />,
+    );
+    const panel = screen.getByLabelText(/^Money flow: March/);
+    expect(panel).toHaveTextContent("Apple Card$1,500.00");
+    expect(panel).not.toHaveTextContent("Cash on hand");
   });
 });

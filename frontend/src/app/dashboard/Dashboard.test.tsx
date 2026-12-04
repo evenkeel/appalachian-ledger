@@ -256,13 +256,16 @@ describe("dashboard", () => {
     expect(within(inBitcoin).getByRole("button", { name: /^Groceries: ₿31,870 more/ })).toBeInTheDocument();
   });
 
-  it("puts bitcoin stacked first in the money flow and never calls leftover dollars savings", async () => {
+  it("puts bitcoin stacked first in the money flow, paid from cash on hand", async () => {
     await show();
-    const flow = await screen.findByLabelText(/^Money flow: November's income/);
+    const flow = await screen.findByLabelText(/^Money flow: November's spending/);
     await waitFor(() => expect(flow).toHaveTextContent("Bitcoin stacked"));
     const chart = within(flow).getByRole("img");
-    expect(chart.getAttribute("aria-label")).toMatch(/^Where November's income went: Bitcoin stacked ₿672,400 · \$800\.00, Groceries \$91\.80, Transport \$40\.00, Dining \$22\.40, Other moves out \$500\.00, Still in checking \$5,595\.80\.$/);
-    expect(flow).toHaveTextContent("dollars waiting, not savings");
+    // Bitcoin buys and other moves leave checking, so with no card spending everything came from cash on hand.
+    expect(chart.getAttribute("aria-label")).toBe(
+      "What paid for November's spending and stacking: Cash on hand $1,454.20. Where it went: Bitcoin stacked ₿672,400 · $800.00, Groceries $91.80, Transport $40.00, Dining $22.40, Other moves out $500.00.",
+    );
+    expect(flow).not.toHaveTextContent(/(Still|Stayed) in checking/);
     expect(flow.textContent).not.toMatch(/saved|surplus|kept|savings rate/i);
   });
 

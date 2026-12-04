@@ -224,3 +224,17 @@ def test_account_activity_income_expense_valuation_and_authorization(owner):
     assert data["balance"] == "1200.00"
     owner.cookies.clear()
     assert owner.get(f"/api/accounts/{cash}/activity").status_code == 401
+
+
+def test_flow_lists_spending_by_the_account_that_paid(owner):
+    checking = new_account(owner)
+    card = new_account(owner, "Ridge Visa", amount="0", kind="credit_card")
+    transaction(owner, checking, amount="40.00")
+    transaction(owner, card, amount="25.00")
+    transaction(owner, card, amount="5.50")
+    flow = owner.get("/api/reports?month=2026-01").json()["dual"]["USD"]
+    assert sorted(flow["paid_from"], key=lambda row: row["name"]) == [
+        {"name": "Checking", "kind": "checking", "currency": "USD", "value": "40.00"},
+        {"name": "Ridge Visa", "kind": "credit_card", "currency": "USD", "value": "30.50"},
+    ]
+    assert flow["expenses"] == "70.50"
