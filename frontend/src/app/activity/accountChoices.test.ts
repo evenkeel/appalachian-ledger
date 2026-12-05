@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountChoices, canTransfer } from "./accountChoices";
+import { accountChoices, canPay, canTransfer } from "./accountChoices";
 import type { Choice } from "./accountChoices";
 
 const account = (id: number, name: string, kind: string, currency: "USD" | "BITCOIN" = "USD"): Choice => ({
@@ -33,7 +33,7 @@ describe("which accounts the entry form offers", () => {
 
   it("keeps every sensible destination on offer while the destination is being chosen", () => {
     const { to } = accountChoices("transfer", all, { from: "3", to: "1" }, "to");
-    expect(names(to)).toEqual(["Checking", "Visa", "Savings", "Bitkey", "Cold storage", "Brokerage", "Car loan", "Mortgage"]);
+    expect(names(to)).toEqual(["Checking", "Savings", "Bitkey", "Cold storage", "Brokerage"]);
   });
 
   it("before anything is picked, offers every destination and shows one that fits the source", () => {
@@ -42,14 +42,27 @@ describe("which accounts the entry form offers", () => {
     expect(names(to)).toContain("Bitkey");
     expect(names(to)).not.toContain("Home");
     expect(source?.name).toBe("Checking");
-    expect(target?.name).toBe("Visa");
+    expect(target?.name).toBe("Savings");
   });
 
-  it("from a dollar account, offers dollar accounts and debts, never a bitcoin wallet or property", () => {
+  it("from a dollar account, a transfer offers other dollar accounts, never a debt, a bitcoin wallet or property", () => {
     const { from, to, target } = accountChoices("transfer", all, { from: "3", to: "" }, "from");
     expect(names(from)).toEqual(["Checking", "Savings", "Bitkey", "Cold storage", "Brokerage"]);
-    expect(names(to)).toEqual(["Visa", "Savings", "Brokerage", "Car loan", "Mortgage"]);
+    expect(names(to)).toEqual(["Savings", "Brokerage"]);
+    expect(target?.name).toBe("Savings");
+    for (const debt of [visa, loan, mortgage]) expect(canTransfer(checking, debt)).toBe(false);
+  });
+
+  it("pays a card or loan from a dollar account, and only debts are offered as what is paid", () => {
+    const { from, to, source, target } = accountChoices("payment", all, none);
+    expect(names(from)).toEqual(["Checking", "Savings", "Brokerage"]);
+    expect(names(to)).toEqual(["Visa", "Car loan", "Mortgage"]);
+    expect(source?.name).toBe("Checking");
     expect(target?.name).toBe("Visa");
+    expect(canPay(checking, loan)).toBe(true);
+    for (const target of [savings, bitkey, home]) expect(canPay(checking, target)).toBe(false);
+    for (const source of [visa, loan, home]) expect(canPay(source, mortgage)).toBe(false);
+    expect(canPay(bitkey, visa)).toBe(false);
   });
 
   it("from a bitcoin wallet, a transfer offers only other bitcoin accounts", () => {

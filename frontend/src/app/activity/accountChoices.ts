@@ -6,8 +6,8 @@ export interface Choice {
   role: string;
   currency: "USD" | "BITCOIN";
 }
-export type EntryKind = "expense" | "income" | "stack" | "sell" | "transfer";
-/** The transfer field picked by hand last; the other list narrows to fit it. Null until one is picked: both lists are whole. */
+export type EntryKind = "expense" | "income" | "stack" | "sell" | "transfer" | "payment";
+/** The transfer or payment field picked by hand last; the other list narrows to fit it. Null until one is picked: both lists are whole. */
 export type Anchor = "from" | "to" | null;
 
 const ORDER = ["checking", "credit_card", "cash", "savings", "bitcoin_wallet", "brokerage", "stock", "etf"];
@@ -25,17 +25,23 @@ const isInvested = (account: Choice) => account.role === "asset" && INVESTED.inc
 const isDebt = (account: Choice) => account.role === "liability";
 const isBitcoin = (account: Choice) => account.currency === "BITCOIN";
 
-/** A transfer can leave money accounts and brokerage cash. Debts and property are never a source. */
+/** A transfer or a payment can leave money accounts and brokerage cash. Debts and property are never a source. */
 const canSend = (account: Choice) => isMoney(account) || isInvested(account);
-/** It can land in the same, or pay down a card or loan. Property is valued, not paid into. */
-const canReceive = (account: Choice) => isMoney(account) || isInvested(account) || isDebt(account);
+/** A transfer lands in another of your own accounts. Paying a card or loan is a payment, and property is valued, not paid into. */
+const canReceive = (account: Choice) => isMoney(account) || isInvested(account);
 
 /**
- * A transfer stays in one currency: dollars to dollar accounts, bitcoin to bitcoin accounts.
- * Dollars turning into bitcoin is a Bitcoin buy, and bitcoin turning into dollars is a Bitcoin sale.
+ * A transfer moves money between your own accounts and stays in one currency: dollars to dollar
+ * accounts, bitcoin to bitcoin accounts. Dollars turning into bitcoin is a Bitcoin buy, and bitcoin
+ * turning into dollars is a Bitcoin sale.
  */
 export function canTransfer(from: Choice, to: Choice) {
   return from.id !== to.id && canSend(from) && canReceive(to) && isBitcoin(from) === isBitcoin(to);
+}
+
+/** A payment lowers what is owed on a card or loan, from an account in the same unit. */
+export function canPay(from: Choice, to: Choice) {
+  return from.id !== to.id && canSend(from) && isDebt(to) && isBitcoin(from) === isBitcoin(to);
 }
 
 export function accountChoices<T extends Choice>(
@@ -67,17 +73,20 @@ export function accountChoices<T extends Choice>(
     const to = kept(sorted(accounts.filter((account) => isMoney(account) && !isBitcoin(account))), keep[1]);
     return { from, to, source: choose(from, picked.from), target: choose(to, picked.to) };
   }
+  // A transfer and a payment share the rest: two lists, each narrowing to fit the one picked by hand last.
+  const goes = kind === "payment" ? canPay : canTransfer;
+  const lands = kind === "payment" ? isDebt : canReceive;
   if (anchor === "to") {
-    const to = kept(sorted(accounts.filter((account) => canReceive(account) && accounts.some((other) => canTransfer(other, account)))), keep[1]);
+    const to = kept(sorted(accounts.filter((account) => lands(account) && accounts.some((other) => goes(other, account)))), keep[1]);
     const target = choose(to, picked.to);
-    const from = kept(sorted(accounts.filter((account) => target && canTransfer(account, target))), keep[0]);
+    const from = kept(sorted(accounts.filter((account) => target && goes(account, target))), keep[0]);
     return { from, to, source: choose(from, picked.from), target };
   }
-  const from = kept(sorted(accounts.filter((account) => canSend(account) && accounts.some((other) => canTransfer(account, other)))), keep[0]);
+  const from = kept(sorted(accounts.filter((account) => canSend(account) && accounts.some((other) => goes(account, other)))), keep[0]);
   const source = choose(from, picked.from);
-  const fits = kept(sorted(accounts.filter((account) => source && canTransfer(source, account))), keep[1]);
+  const fits = kept(sorted(accounts.filter((account) => source && goes(source, account))), keep[1]);
   if (anchor === "from") return { from, to: fits, source, target: choose(fits, picked.to) };
   // Nothing picked by hand yet: every destination is on offer, and the one shown always fits the source.
-  const to = kept(sorted(accounts.filter((account) => canReceive(account) && accounts.some((other) => canTransfer(other, account)))), keep[1]);
+  const to = kept(sorted(accounts.filter((account) => lands(account) && accounts.some((other) => goes(other, account)))), keep[1]);
   return { from, to, source, target: choose(fits, picked.to) };
 }

@@ -17,26 +17,32 @@ import { LoanEntry, LoanList } from "./LoanEntry";
 import type { Loan } from "./LoanEntry";
 import type { Route } from "../lib/router";
 
-type Kind = "expense" | "bill" | "loan" | "income" | "transfer" | "stack" | "sell";
+type Kind = "expense" | "bill" | "loan" | "payment" | "income" | "transfer" | "stack" | "sell";
 /** The everyday kinds first, with buying bitcoin right after spending; the rarer ones last. */
 const KINDS: { kind: Kind; label: string; plural: string }[] = [
   { kind: "expense", label: "Expense", plural: "expenses" },
   { kind: "stack", label: "Bitcoin buy", plural: "bitcoin buys" },
   { kind: "bill", label: "Bills", plural: "bills" },
   { kind: "loan", label: "Loans", plural: "loans" },
+  { kind: "payment", label: "Payment", plural: "payments" },
   { kind: "income", label: "Income", plural: "income" },
   { kind: "transfer", label: "Transfer", plural: "transfers" },
   { kind: "sell", label: "Bitcoin sale", plural: "bitcoin sales" },
 ];
-/** Which tab an entry belongs to. A buy and a sale are transfers between dollars and bitcoin. */
+/**
+ * Which tab an entry belongs to. In the journal a buy, a sale and a payment are all recorded
+ * between two accounts, but each has its own name: money into a card or loan is a payment,
+ * never a transfer.
+ */
 export function kindOf(row: Transaction): Kind {
   if (row.kind !== "transfer") return row.kind as Kind;
+  if (row.destination_role === "liability") return "payment";
   if (row.currency === "USD" && row.destination_currency === "BITCOIN") return "stack";
   if (row.currency === "BITCOIN" && row.destination_currency === "USD") return "sell";
   return "transfer";
 }
-/** A buy, a sale and a transfer are all moves between two of your own accounts. */
-const isMove = (kind: Kind) => kind === "stack" || kind === "sell" || kind === "transfer";
+/** A buy, a sale, a payment and a transfer each name two accounts: where the money left and where it went. */
+const isMove = (kind: Kind) => kind === "stack" || kind === "sell" || kind === "payment" || kind === "transfer";
 const clean = (value: FormDataEntryValue | null) =>
   String(value ?? "").replace(/[$₿,\s]/g, "");
 const today = () => {
@@ -199,7 +205,7 @@ export function Activity({
     onChanged?.();
   }
 
-  const fromLabel = kind === "income" ? "Into" : kind === "expense" ? "Paid from" : "From";
+  const fromLabel = kind === "income" ? "Into" : kind === "expense" || kind === "payment" ? "Paid from" : "From";
   // What the dollars being typed are in bitcoin right now. The saved entry is priced at its own date, not with this.
   const typedClean = typed.replace(/[$,\s]/g, "");
   const typedBitcoin =
@@ -214,6 +220,10 @@ export function Activity({
       return setError(
         kind === "transfer" && targetAccount
           ? `Nothing can be moved into ${targetAccount.name} from the accounts you have.`
+          : kind === "payment"
+            ? targetAccount
+              ? `Nothing you have can pay ${targetAccount.name}.`
+              : "Add a checking, savings or cash account to pay from first."
           : kind === "stack"
             ? "Add a dollar account to buy from first."
             : kind === "sell"
@@ -229,7 +239,7 @@ export function Activity({
       amount: clean(form.get("amount")),
       description:
         String(form.get("description") ?? "").trim() ||
-        (kind === "stack" ? "Bitcoin buy" : kind === "sell" ? "Bitcoin sale" : ""),
+        (kind === "stack" ? "Bitcoin buy" : kind === "sell" ? "Bitcoin sale" : kind === "payment" && targetAccount ? `Payment to ${targetAccount.name}` : ""),
     };
     if (moving) {
       if (!targetAccount)
@@ -238,7 +248,9 @@ export function Activity({
             ? "Add a bitcoin wallet first."
             : kind === "sell"
               ? "Add a dollar account for the money to land in first."
-              : `Nothing fits as a destination for ${sourceAccount.name}.`,
+              : kind === "payment"
+                ? "Add the card or loan being paid on Accounts first."
+                : `Nothing fits as a destination for ${sourceAccount.name}.`,
         );
       body.destination_id = targetAccount.id;
       if (crossCurrency) body.destination_amount = clean(form.get("received"));
@@ -412,9 +424,9 @@ export function Activity({
               ref={description}
               name="description"
               defaultValue={editing?.description ?? ""}
-              required={kind !== "stack" && kind !== "sell"}
+              required={kind !== "stack" && kind !== "sell" && kind !== "payment"}
               maxLength={500}
-              placeholder={kind === "stack" ? "Bitcoin buy" : kind === "sell" ? "Bitcoin sale" : undefined}
+              placeholder={kind === "stack" ? "Bitcoin buy" : kind === "sell" ? "Bitcoin sale" : kind === "payment" && targetAccount ? `Payment to ${targetAccount.name}` : undefined}
               suggestions={learning ? memory.map((payee) => payee.description) : []}
               onText={describe}
               autoFocus
@@ -481,7 +493,7 @@ export function Activity({
                 </select>
               </label>
               <label className="field">
-                <span>{kind === "stack" ? "Into wallet" : kind === "sell" ? "Dollars into" : "To"}</span>
+                <span>{kind === "stack" ? "Into wallet" : kind === "sell" ? "Dollars into" : kind === "payment" ? "Card or loan" : "To"}</span>
                 <select
                   value={targetAccount ? String(targetAccount.id) : ""}
                   onChange={(event) => {
@@ -556,7 +568,12 @@ export function Activity({
         )}
         {kind === "transfer" && (
           <div className="hint">
-            Each list shows only accounts that fit the other. Dollars move between dollar accounts and bitcoin between bitcoin accounts; buying and selling bitcoin each have their own kind.
+            A transfer moves money between your own accounts: dollars between dollar accounts, bitcoin between bitcoin accounts. Paying a card or loan is a payment, and buying and selling bitcoin each have their own kind.
+          </div>
+        )}
+        {kind === "payment" && (
+          <div className="hint">
+            A payment lowers what you owe on a card or loan. It is not spending: what you bought on a card was counted when you bought it. A loan payment made from its bill under Loans splits out the interest.
           </div>
         )}
         {kind === "sell" && (

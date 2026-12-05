@@ -238,3 +238,28 @@ def test_flow_lists_spending_by_the_account_that_paid(owner):
         {"name": "Ridge Visa", "kind": "credit_card", "currency": "USD", "value": "30.50"},
     ]
     assert flow["expenses"] == "70.50"
+
+
+def test_money_into_a_card_or_loan_is_named_a_payment_not_a_transfer(owner):
+    checking = new_account(owner, amount="5000")
+    savings = new_account(owner, "Savings", amount="0", kind="savings")
+    loan = new_account(owner, "GoodLeap", amount="4000", kind="loan")
+    assert pay(owner, loan, checking, amount="70.28").status_code == 200
+    moved = owner.post(
+        "/api/transactions",
+        json={
+            "date": "2026-01-06",
+            "kind": "transfer",
+            "account_id": checking,
+            "destination_id": savings,
+            "amount": "100",
+            "description": "To savings",
+        },
+    )
+    assert moved.status_code == 200, moved.text
+    rows = {row["description"]: row for row in owner.get("/api/transactions").json()}
+    payment = rows["Payment: Checking → GoodLeap"]
+    assert (payment["destination_role"], payment["category"]) == ("liability", "Payment")
+    assert (rows["To savings"]["destination_role"], rows["To savings"]["category"]) == ("asset", "Transfer")
+    stacked = owner.get("/api/reports?month=2026-01").json()["stacked"]
+    assert (stacked["other_usd"], stacked["debt_usd"]) == ("170.28", "70.28")
