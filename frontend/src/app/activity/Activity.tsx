@@ -529,7 +529,7 @@ export function Activity({
           )}
           <span style={{ display: "flex", gap: "8px 16px", gridColumn: "1 / -1", flexWrap: "wrap", alignItems: "center" }}>
             <button className="btn primary" disabled={busy}>
-              {editing ? "Save correction" : "Save"} <kbd>⏎</kbd>
+              Save <kbd>⏎</kbd>
             </button>
             {editing && (
               <button

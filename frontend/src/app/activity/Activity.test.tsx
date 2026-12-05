@@ -307,7 +307,7 @@ describe("transactions", () => {
     const correcting = screen.getByLabelText("Edit entry");
     expect(within(correcting).getByLabelText("Amount")).toHaveValue("91.80");
     fireEvent.change(within(correcting).getByLabelText("Amount"), { target: { value: "95.00" } });
-    fireEvent.click(within(correcting).getByRole("button", { name: /^Save correction/ }));
+    fireEvent.click(within(correcting).getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toMatchObject({ path: "/transactions/21", method: "PUT", body: { amount: "95.00", date: "2026-11-03", category_id: 2 } });
     expect(await screen.findByRole("status")).toHaveTextContent("reversed and replaced");
