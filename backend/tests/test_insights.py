@@ -165,7 +165,13 @@ def test_reports_show_bitcoin_stacked_and_stack_rate(owner):
         date=FIRST,
     )
     report = owner.get(f"/api/reports?month={MONTH}&denomination=USD").json()
-    assert report["stacked"] == {"bitcoin": "600000", "usd": "500.00", "other_usd": "0.00", "stack_rate": "25.0"}
+    assert report["stacked"] == {
+        "bitcoin": "600000",
+        "usd": "500.00",
+        "other_usd": "0.00",
+        "debt_usd": "0.00",
+        "stack_rate": "25.0",
+    }
     current = report["history"][-1]
     assert current["stacked"]["bitcoin"] == "600000"
     assert current["bitcoin_held"] == "600000"

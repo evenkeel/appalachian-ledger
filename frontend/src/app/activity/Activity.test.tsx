@@ -131,7 +131,7 @@ describe("transactions", () => {
   it("lists the kinds with Bitcoin buy second, then Bills and Loans", async () => {
     await show();
     const kinds = within(screen.getByRole("group", { name: "Kind of entry" })).getAllByRole("button");
-    expect(kinds.map((button) => button.textContent)).toEqual(["Expense", "Bitcoin buy", "Bills", "Loans", "Income", "Transfer", "Bitcoin sale"]);
+    expect(kinds.map((button) => button.textContent)).toEqual(["Expense", "Bitcoin buy", "Bills", "Loans", "Payment", "Income", "Transfer", "Bitcoin sale"]);
   });
 
   it("shows only the open tab's entries until asked for all of them", async () => {
@@ -256,11 +256,10 @@ describe("transactions", () => {
     await show();
     fireEvent.click(screen.getByRole("button", { name: "Transfer" }));
     const options = (label: string) => within(within(form()).getByLabelText(label)).getAllByRole("option").map((option) => option.textContent);
-    // Nothing picked yet: every destination is there, and checking is paired with one it can pay.
-    expect(options("From")).toEqual(["Everyday checking", "Spending wallet", "Cold storage"]);
-    // Checking is the only dollar account that can send, so nothing could be moved into it.
-    expect(options("To")).toEqual(["Ridgeline Visa", "Spending wallet", "Cold storage"]);
-    expect(within(form()).getByLabelText("To")).toHaveValue("8");
+    // Checking is the only dollar account, so there is nowhere to transfer it: a card is paid with a payment.
+    expect(options("From")).toEqual(["Spending wallet", "Cold storage"]);
+    expect(options("To")).toEqual(["Spending wallet", "Cold storage"]);
+    expect(within(form()).getByLabelText("To")).toHaveValue("5");
 
     set("To", "5");
     expect(options("From")).toEqual(["Spending wallet"]);
@@ -286,12 +285,16 @@ describe("transactions", () => {
     expect(writes()[0].body).toEqual({ date: expect.any(String), kind: "transfer", account_id: 5, destination_id: 3, amount: "420000", destination_amount: "498.12", description: "Bitcoin sale" });
   });
 
-  it("on a transfer from checking, never offers a bitcoin wallet as the destination", async () => {
+  it("records paying a card as a payment, never a transfer, named for the card when no note is typed", async () => {
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Transfer" }));
-    set("From", "3");
-    const to = within(within(form()).getByLabelText("To")).getAllByRole("option").map((option) => option.textContent);
-    expect(to).toEqual(["Ridgeline Visa"]);
+    fireEvent.click(screen.getByRole("button", { name: "Payment" }));
+    const options = (label: string) => within(within(form()).getByLabelText(label)).getAllByRole("option").map((option) => option.textContent);
+    expect(options("Paid from")).toEqual(["Everyday checking"]);
+    expect(options("Card or loan")).toEqual(["Ridgeline Visa"]);
+    set("Amount", "125.50");
+    fireEvent.click(within(form()).getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toEqual({ date: expect.any(String), kind: "transfer", account_id: 3, destination_id: 8, amount: "125.50", description: "Payment to Ridgeline Visa" });
   });
 
   it("never offers an archived account", async () => {

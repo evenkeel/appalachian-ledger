@@ -149,7 +149,7 @@ const flow = (income: string, incomeRows: [string, string][], rows: [string, str
 
 export const report = {
   month: "2026-11",
-  stacked: { bitcoin: "672400", usd: "800.00", other_usd: "500.00", stack_rate: "11.3" },
+  stacked: { bitcoin: "672400", usd: "800.00", other_usd: "500.00", debt_usd: "200.00", stack_rate: "11.3" },
   dual: {
     USD: flow("7050.00", [["Salary", "6200.00"], ["Design project", "850.00"]], [["Groceries", "91.80"], ["Dining", "22.40"], ["Transport", "40.00"]]),
     BITCOIN: flow("5936100", [["Salary", "5220400"], ["Design project", "715700"]], [["Groceries", "77300"], ["Dining", "18860"], ["Transport", "33680"]]),

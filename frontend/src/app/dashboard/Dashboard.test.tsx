@@ -263,7 +263,7 @@ describe("dashboard", () => {
     const chart = within(flow).getByRole("img");
     // Bitcoin buys and other moves leave checking, so with no card spending everything came from cash on hand.
     expect(chart.getAttribute("aria-label")).toBe(
-      "What paid for November's spending and stacking: Cash on hand $1,454.20. Where it went: Bitcoin stacked ₿672,400 · $800.00, Groceries $91.80, Transport $40.00, Dining $22.40, Other moves out $500.00.",
+      "What paid for November's spending and stacking: Cash on hand $1,454.20. Where it went: Bitcoin stacked ₿672,400 · $800.00, Groceries $91.80, Transport $40.00, Dining $22.40, Loan payments $200.00, Other transfers out $300.00.",
     );
     expect(flow).not.toHaveTextContent(/(Still|Stayed) in checking/);
     expect(flow.textContent).not.toMatch(/saved|surplus|kept|savings rate/i);

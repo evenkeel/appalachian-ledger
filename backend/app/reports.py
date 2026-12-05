@@ -91,10 +91,11 @@ def money_moved_out(db, start, end):
     """Net money moved from everyday accounts this month, net of anything moved back.
 
     Returns a dict: ``bitcoin`` (whole bitcoin units stacked, BIP 177), ``bitcoin_usd``
-    (dollars those buys cost), ``other_usd`` (savings, investing and debt payments),
-    and ``complete`` (False when a dollar amount has no exchange rate).
+    (dollars those buys cost), ``other_usd`` (savings, investing and loan payments),
+    ``debt_usd`` (the loan payments inside ``other_usd``) and ``complete`` (False when a
+    dollar amount has no exchange rate).
     """
-    moved = {"bitcoin": 0, "bitcoin_usd": 0, "other_usd": 0, "complete": True}
+    moved = {"bitcoin": 0, "bitcoin_usd": 0, "other_usd": 0, "debt_usd": 0, "complete": True}
     for entry in active_transactions(db, start, end):
         if entry.kind != "transfer" or not entry.destination_id:
             continue
@@ -121,6 +122,8 @@ def money_moved_out(db, start, end):
                 continue
             usd_minor = to_minor(usd, "USD")
         moved["bitcoin_usd" if is_bitcoin else "other_usd"] += sign * usd_minor
+        if other.role == "liability":
+            moved["debt_usd"] += sign * usd_minor
     return moved
 
 
@@ -134,6 +137,7 @@ def stacked(db, start, end, income_usd):
         "bitcoin": original(moved["bitcoin"], "BITCOIN"),
         "usd": original(moved["bitcoin_usd"], "USD") if moved["complete"] else None,
         "other_usd": original(moved["other_usd"], "USD") if moved["complete"] else None,
+        "debt_usd": original(moved["debt_usd"], "USD") if moved["complete"] else None,
         "stack_rate": rate,
     }
 

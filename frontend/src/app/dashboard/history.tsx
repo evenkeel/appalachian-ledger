@@ -789,8 +789,10 @@ export function MoneyFlowPanel({
   const left = (flow?.categories.length ?? 0) - spending.length;
   const stacked = report?.stacked;
   const stackValue = lens === "USD" ? (stacked?.usd ?? "0") : (stacked?.bitcoin ?? "0");
-  // Other moves are recorded in dollars; in the bitcoin view they are left out rather than converted at a guessed price.
-  const moved = lens === "USD" ? (stacked?.other_usd ?? "0") : "0";
+  // Loan payments and other transfers out are recorded in dollars; in the bitcoin view they are left
+  // out rather than converted at a guessed price.
+  const paidOn = lens === "USD" ? (stacked?.debt_usd ?? "0") : "0";
+  const moved = lens === "USD" ? fromCents(cents(stacked?.other_usd ?? "0") - cents(paidOn)) : "0";
   if (loading)
     return (
       <Panel className={className} name={name} plain={plain}>
@@ -800,7 +802,7 @@ export function MoneyFlowPanel({
         </div>
       </Panel>
     );
-  if (!flow || (!spending.length && !(Number(stackValue) > 0) && !(Number(moved) > 0)))
+  if (!flow || (!spending.length && !(Number(stackValue) > 0) && !(Number(moved) > 0) && !(Number(paidOn) > 0)))
     return (
       <Panel className={className} name={name} plain={plain} inop={current}>
         {control}
@@ -818,10 +820,11 @@ export function MoneyFlowPanel({
   if (Number(stackValue) > 0)
     dests.push({ key: "stack", name: "Bitcoin stacked", value: stackValue, kind: "stack", label: lens === "USD" ? `${btc(stacked!.bitcoin)} · ${usd(stackValue)}` : btc(stackValue) });
   for (const row of spending) dests.push({ key: `c-${row.name}`, name: row.name, value: row.value, kind: "spend", drill: String(categories.find((c) => c.name === row.name && c.kind === "expense")?.id ?? "") });
-  if (Number(moved) > 0) dests.push({ key: "moved", name: "Other moves out", value: moved, kind: "move" });
+  if (Number(paidOn) > 0) dests.push({ key: "debt", name: "Loan payments", value: paidOn, kind: "move" });
+  if (Number(moved) > 0) dests.push({ key: "moved", name: "Other transfers out", value: moved, kind: "move" });
   const out = dests.reduce((sum, d) => sum + units(d.value), 0n);
   // What paid: each card charged (borrowed), each bitcoin wallet spent from, and any other account by
-  // name. Everything else, bitcoin buys and other moves included, left checking, savings or cash.
+  // name. Everything else, bitcoin buys, loan payments and transfers included, left checking, savings or cash.
   const payers: Origin[] = (flow.paid_from ?? [])
     .filter((row): row is typeof row & { value: string } => row.value !== null && Number(row.value) > 0 && !CASH_KINDS.has(row.kind))
     .sort((a, b) => Number(b.value) - Number(a.value))
@@ -846,7 +849,7 @@ export function MoneyFlowPanel({
       {(left > 0 || (lens === "BITCOIN" && Number(stacked?.other_usd ?? "0") > 0)) && (
         <div className="hint">
           {left > 0 && `${plural(left, "category")} left out because a conversion is unavailable. `}
-          {lens === "BITCOIN" && Number(stacked?.other_usd ?? "0") > 0 && "Moves to other dollar accounts are shown in the dollar view only; they are not converted at a guessed price."}
+          {lens === "BITCOIN" && Number(stacked?.other_usd ?? "0") > 0 && "Loan payments and transfers to other dollar accounts are shown in the dollar view only; they are not converted at a guessed price."}
         </div>
       )}
     </Panel>

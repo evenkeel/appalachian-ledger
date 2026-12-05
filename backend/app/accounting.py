@@ -410,11 +410,13 @@ def transaction_dict(db, entry, reporting=False):
         "destination_id": entry.destination_id,
         "destination_currency": db.get(Account, entry.destination_id).currency if entry.destination_id else None,
         "destination_account": db.get(Account, entry.destination_id).name if entry.destination_id else None,
+        # Money into a card or loan is a payment, never a transfer: the app names it from this.
+        "destination_role": destination.role if destination else None,
         "destination_amount": original(entry.destination_minor, db.get(Account, entry.destination_id).currency)
         if entry.destination_id
         else None,
         "category_id": entry.category_id,
-        "category": cat.name if cat else "Transfer",
+        "category": cat.name if cat else "Payment" if destination and destination.role == "liability" else "Transfer",
         "bitcoin": convert(entry.amount_minor, acc.currency, "BITCOIN", reference["value"]),
         "usd": convert(entry.amount_minor, acc.currency, "USD", reference["value"]),
         "conversion_basis": reference["basis"],

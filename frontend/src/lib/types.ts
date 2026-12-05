@@ -118,6 +118,8 @@ export interface Transaction {
   destination_amount: string | null;
   destination_currency: "USD" | "BITCOIN" | null;
   destination_account: string | null;
+  /** "liability" when the money went to a card or loan: a payment, not a transfer. */
+  destination_role?: "asset" | "liability" | null;
   actual_exchange_price?: string | null;
   category_id: number | null;
   category: string;
@@ -203,6 +205,8 @@ export interface Stacked {
   bitcoin: string;
   usd: string | null;
   other_usd: string | null;
+  /** The loan payments inside other_usd: money paid on a loan or mortgage. */
+  debt_usd?: string | null;
   /** Share of dollar income that went into bitcoin, as a percent. */
   stack_rate: string | null;
 }
